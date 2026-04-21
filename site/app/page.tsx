@@ -352,11 +352,14 @@ export default function Home() {
     x: { value: -4, min: -40, max: 40, step: 1 },
     y: { value: 1, min: -40, max: 40, step: 1 },
     blur: { value: 3, min: 0, max: 80, step: 1 },
-    alpha: { value: 0.11, min: 0, max: 1, step: 0.01 },
+    alpha: { value: 0.03, min: 0, max: 1, step: 0.01 },
   });
   // Synchronous mirrors so callbacks and the ticker see the latest value
   const hoveredIndexRef = useRef<number | null>(null);
   const maximizedIndexRef = useRef<number | null>(null);
+  // Per-image radial offset: hovered image slides outward from ring center
+  // while staying in its natural z-index slot.
+  const hoverOffsetsRef = useRef<{ val: number }[]>(PROJECTS.map(() => ({ val: 0 })));
 
   // Keep speedRef in sync; also sync effectiveSpeed when neither hovered nor maximized
   useEffect(() => {
@@ -384,7 +387,7 @@ export default function Home() {
         if (maximizedIndexRef.current === i) continue;
 
         const theta = angleRef.current + offsetsRef.current[i];
-        const r = radius * bootScaleRef.current.val;
+        const r = radius * bootScaleRef.current.val + (hoverOffsetsRef.current[i]?.val ?? 0);
         gsap.set(el, {
           x: Math.cos(theta) * r,
           y: Math.sin(theta) * r,
@@ -869,6 +872,10 @@ export default function Home() {
     setHoveredIndex(null);
     isAnimatingRef.current = false;
 
+    hoverOffsetsRef.current.forEach((off) => {
+      gsap.to(off, { val: 0, duration: 0.3, ease: "power2.out", overwrite: true });
+    });
+
     gsap.to(effectiveSpeed.current, {
       val: speedRef.current,
       duration: 0.25,
@@ -888,6 +895,17 @@ export default function Home() {
 
     hoveredIndexRef.current = i;
     setHoveredIndex(i);
+
+    // Slide the hovered image outward from the ring center; snap siblings back.
+    const outward = imageSize * 0.22;
+    hoverOffsetsRef.current.forEach((off, j) => {
+      gsap.to(off, {
+        val: j === i ? outward : 0,
+        duration: 0.45,
+        ease: "power3.out",
+        overwrite: true,
+      });
+    });
 
     gsap.to(effectiveSpeed.current, {
       val: 0,
@@ -930,6 +948,15 @@ export default function Home() {
 
       hoveredIndexRef.current = null;
       setHoveredIndex(null);
+
+      hoverOffsetsRef.current.forEach((off) => {
+        gsap.to(off, {
+          val: 0,
+          duration: 0.5,
+          ease: "power2.out",
+          overwrite: true,
+        });
+      });
 
       gsap.to(effectiveSpeed.current, {
         val: speedRef.current,
@@ -993,18 +1020,6 @@ export default function Home() {
     clearLeaveTimer();
 
     setTimeout(() => {
-      imageRefs.current.forEach((child, j) => {
-        if (child && j !== i) {
-          const isIn = inCategoryRef.current[j];
-          gsap.to(child, {
-            opacity: isIn ? 1 : 0,
-            duration: 0.6,
-            ease: "power2.out",
-            overwrite: "auto",
-          });
-        }
-      });
-
       gsap.to(el, {
         x: targetX,
         y: targetY,
@@ -1013,12 +1028,35 @@ export default function Home() {
         ease: "power2.inOut",
         overwrite: "auto",
         onComplete: () => {
+          // Now that the image is back in place, fade siblings back in.
+          imageRefs.current.forEach((child, j) => {
+            if (child && j !== i) {
+              const isIn = inCategoryRef.current[j];
+              gsap.to(child, {
+                opacity: isIn ? 1 : 0,
+                duration: 0.5,
+                ease: "power2.out",
+                overwrite: "auto",
+              });
+            }
+          });
+
           maximizedIndexRef.current = null;
           setMaximizedIndex(null);
           setMaximizedLayout(null);
           hoveredIndexRef.current = null;
           setHoveredIndex(null);
           isAnimatingRef.current = false;
+          // Reset radial hover offsets and sibling overlay tints so the
+          // ring returns to its idle state even if the cursor was still
+          // over the image during dismissal.
+          hoverOffsetsRef.current.forEach((off) => {
+            gsap.to(off, { val: 0, duration: 0.35, ease: "power2.out", overwrite: true });
+          });
+          overlayRefs.current.forEach((ov) => {
+            if (!ov) return;
+            gsap.to(ov, { opacity: 0, duration: 0.35, ease: "power2.out", overwrite: "auto" });
+          });
           if (!inList) {
             gsap.to(effectiveSpeed.current, {
               val: speedRef.current,
@@ -1456,9 +1494,9 @@ export default function Home() {
             const isHovered = hoveredIndex === index;
             const isMaximized = maximizedIndex === index;
             const isInCategory = activeCategory === null || project.category === activeCategory;
-            // Hovered cards float above siblings so the text panel isn't
-            // occluded by adjacent ring images that may sit in front of it.
-            const zIndex = isMaximized ? 1000 : isHovered ? 500 : index + 1;
+            // Hovered cards stay in their natural z-index slot; the outward
+            // radial slide (hoverOffsetsRef) provides the visual emphasis.
+            const zIndex = isMaximized ? 1000 : index + 1;
             return (
               <div
                 key={src}
@@ -1472,7 +1510,7 @@ export default function Home() {
                   zIndex,
                   overflow: "visible",
                   pointerEvents: isInCategory ? "auto" : "none",
-                  filter: `drop-shadow(${shadow.x}px ${shadow.y}px ${shadow.blur}px rgba(0,0,0,${shadow.alpha}))`,
+                  filter: isMobile ? undefined : `drop-shadow(${shadow.x}px ${shadow.y}px ${shadow.blur}px rgba(0,0,0,${shadow.alpha}))`,
                 }}
               >
                 {/* Image interaction + visual. Cursor enters this element to
@@ -1734,7 +1772,7 @@ export default function Home() {
             <a
               href="mailto:mgmt@theorogers.com"
               onClick={() => copyEmailToClipboard()}
-              className="px-6 py-3 border border-black text-[12px] tracking-[0.3em] uppercase text-black hover:bg-black hover:text-white transition-colors duration-200"
+              className="px-6 py-3 rounded-full border border-black text-[12px] tracking-[0.3em] uppercase text-black hover:bg-black hover:text-white transition-colors duration-200"
               style={{ fontFamily: "var(--font-title-family)" }}
             >
               mgmt@theorogers.com
