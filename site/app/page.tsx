@@ -200,6 +200,12 @@ export default function Home() {
   // When false, the ring ticker stops writing x/y so the list-mode layout
   // tween can own position. Angle still advances only when effectiveSpeed > 0.
   const ringControlRef = useRef(true);
+  // List-mode scroll state — updated by wheel, consumed by listApplyRef.
+  const listScrollRef = useRef(0);
+  const listTargetRef = useRef(0);
+  const listVelocityRef = useRef(0);
+  const listMaxScrollRef = useRef(0);
+  const listApplyRef = useRef<((scroll: number, animate: boolean) => void) | null>(null);
   // Boot intro: scales the ring radius from ~0 → 1 on first mount. Starts at
   // a tiny non-zero value so angular offsets still separate the images and
   // preserve their ring ordering during the outward sweep.
@@ -288,55 +294,102 @@ export default function Home() {
         gsap.killTweensOf(effectiveSpeed.current);
         effectiveSpeed.current.val = 0;
 
-        const cols = 5;
+        const cols = 3;
         const vw = window.innerWidth;
         const vh = window.innerHeight;
-        const maxGridWidth = Math.min(vw - 64, 760);
+        const maxGridWidth = Math.min(vw - 64, 900);
         const colStride = maxGridWidth / cols;
-        const listImageSize = Math.min(colStride - 20, 120);
-        const rowStride = listImageSize + 72;
+        const listImageSize = Math.min(colStride - 24, 240);
+        const rowStride = listImageSize + 96;
         const rows = Math.ceil(visibleList.length / cols);
-        const gridHeight = rows * listImageSize + (rows - 1) * 72;
-        // Center the grid vertically in the space below the top navigation.
-        const topPad = vh * 0.25;
-        const availableH = vh - topPad - 40;
-        const gridTop = topPad + Math.max(0, (availableH - gridHeight) / 2);
+        const gridHeight = rows * rowStride - 72;
+        // Anchor the grid's top near the nav; scroll will reveal the rest.
+        const topPad = vh * 0.28;
+        const bottomPad = 48;
+        const availableH = vh - topPad - bottomPad;
+        const gridTopPx = topPad;
+        const maxScroll = Math.max(0, gridHeight - availableH);
+        listMaxScrollRef.current = maxScroll;
 
-        PROJECTS.forEach((project, idx) => {
-          const el = imageRefs.current[idx];
-          if (!el) return;
-          const vi = visibleList.findIndex((v) => v.index === idx);
-          inCategoryRef.current[idx] = vi !== -1;
-          if (vi === -1) {
-            gsap.to(el, {
-              opacity: 0,
-              duration: 0.4,
-              ease: "power2.out",
-              overwrite: "auto",
-            });
-            return;
-          }
-          const row = Math.floor(vi / cols);
-          const col = vi % cols;
-          const centerCol = (cols - 1) / 2;
-          const x = (col - centerCol) * colStride;
-          const y =
-            gridTop + row * rowStride + listImageSize / 2 - vh / 2;
-          const scale = listImageSize / imageSize;
-          gsap.to(el, {
-            x,
-            y,
-            scale,
-            opacity: 1,
-            duration: 0.9,
-            ease: "power3.inOut",
-            overwrite: "auto",
+        // Fade line: where the top row starts dissolving as it scrolls up.
+        const fadeLineY = topPad - vh / 2; // viewport-center coords
+        const baseFadeHeight = 90;
+        // Velocity (px/sec) at which the fade zone reaches its max width.
+        const velFadeCap = 2400;
+        // Extra fade width added at max velocity — larger = slower fade.
+        const velFadeBoost = 260;
+
+        const scale = listImageSize / imageSize;
+
+        const apply = (scroll: number, animate: boolean) => {
+          const vel = Math.min(
+            Math.abs(listVelocityRef.current),
+            velFadeCap
+          );
+          const fadeHeight =
+            baseFadeHeight + (vel / velFadeCap) * velFadeBoost;
+          PROJECTS.forEach((project, idx) => {
+            const el = imageRefs.current[idx];
+            if (!el) return;
+            const vi = visibleList.findIndex((v) => v.index === idx);
+            inCategoryRef.current[idx] = vi !== -1;
+            if (vi === -1) {
+              if (animate) {
+                gsap.to(el, {
+                  opacity: 0,
+                  duration: 0.4,
+                  ease: "power2.out",
+                  overwrite: "auto",
+                });
+              } else {
+                gsap.set(el, { opacity: 0 });
+              }
+              return;
+            }
+            const row = Math.floor(vi / cols);
+            const col = vi % cols;
+            const centerCol = (cols - 1) / 2;
+            const x = (col - centerCol) * colStride;
+            const baseCenterY =
+              gridTopPx + row * rowStride + listImageSize / 2 - vh / 2;
+            const y = baseCenterY - scroll;
+            // Fade out as the image's top edge crosses fadeLineY going up.
+            const topEdge = y - listImageSize / 2;
+            let op = 1;
+            if (topEdge < fadeLineY) {
+              op = Math.max(0, 1 - (fadeLineY - topEdge) / fadeHeight);
+            }
+            if (animate) {
+              gsap.to(el, {
+                x,
+                y,
+                scale,
+                opacity: op,
+                duration: 0.9,
+                ease: "power3.inOut",
+                overwrite: "auto",
+              });
+            } else {
+              gsap.set(el, { x, y, scale, opacity: op });
+            }
           });
-        });
+        };
+
+        listApplyRef.current = apply;
+        // Clamp existing scroll to new bounds (keeps position on resize)
+        listScrollRef.current = Math.min(
+          Math.max(listScrollRef.current, 0),
+          maxScroll
+        );
+        listTargetRef.current = listScrollRef.current;
+        apply(listScrollRef.current, true);
       } else {
         // Returning to ring: recompute each card's ring slot (category may
         // have changed while in list mode), tween to it, then hand control
         // back to the ticker.
+        listApplyRef.current = null;
+        listScrollRef.current = 0;
+        listTargetRef.current = 0;
         const angle = angleRef.current;
         const r = radius * bootScaleRef.current.val;
         const vCount = visibleList.length;
@@ -399,6 +452,49 @@ export default function Home() {
     window.addEventListener("resize", run);
     return () => window.removeEventListener("resize", run);
   }, [viewMode, activeCategory, imageSize, radius]);
+
+  // Smooth inertial scroll for list mode: each wheel event adds to a velocity
+  // impulse; the ticker integrates velocity into position with friction. This
+  // avoids the "detented" chase-to-target feel of step-changed targets.
+  useEffect(() => {
+    if (viewMode !== "list") return;
+    const tick = (_: number, dt: number) => {
+      const apply = listApplyRef.current;
+      if (!apply) return;
+      const max = listMaxScrollRef.current;
+      const dtSec = dt / 1000;
+
+      // Friction decay of velocity — longer tau = slower, smoother glide.
+      const frictionTau = 1100;
+      listVelocityRef.current *= Math.exp(-dt / frictionTau);
+
+      const vel = listVelocityRef.current;
+      if (Math.abs(vel) < 0.3) {
+        // Near-idle: zero out velocity and bail unless we still need a paint
+        if (listVelocityRef.current !== 0) {
+          listVelocityRef.current = 0;
+          apply(listScrollRef.current, false);
+        }
+        return;
+      }
+
+      let next = listScrollRef.current + vel * dtSec;
+      // Clamp to bounds; if we hit an edge, kill velocity so it doesn't drift.
+      if (next <= 0) {
+        next = 0;
+        listVelocityRef.current = 0;
+      } else if (next >= max) {
+        next = max;
+        listVelocityRef.current = 0;
+      }
+
+      listScrollRef.current = next;
+      listTargetRef.current = next;
+      apply(next, false);
+    };
+    gsap.ticker.add(tick);
+    return () => gsap.ticker.remove(tick);
+  }, [viewMode]);
 
   // Category transition: fade out leavers, lerp stayers to new even spacing,
   // snap newcomers into their new slot and fade them in.
@@ -1057,6 +1153,31 @@ export default function Home() {
             );
           })}
         </div>
+
+        {/* Scroll capture for list mode — sits above the ring origin but below
+         * interactive controls. Wheel events update listScrollRef and the
+         * layout apply() function repositions each image. */}
+        {viewMode === "list" && (
+          <div
+            className="absolute inset-0"
+            style={{ zIndex: 5 }}
+            onWheel={(e) => {
+              const apply = listApplyRef.current;
+              if (!apply) return;
+              const max = listMaxScrollRef.current;
+              if (max <= 0) return;
+              // Convert wheel delta (pixels) into a velocity impulse (px/sec).
+              // Each wheel tick pushes velocity; friction in the ticker bleeds
+              // it off smoothly. Clamp impulse per event to avoid massive jumps.
+              const impulse = Math.max(-400, Math.min(400, e.deltaY * 2.5));
+              listVelocityRef.current += impulse;
+              // Cap integrated velocity so fast flicks don't go supersonic.
+              const cap = 900;
+              if (listVelocityRef.current > cap) listVelocityRef.current = cap;
+              if (listVelocityRef.current < -cap) listVelocityRef.current = -cap;
+            }}
+          />
+        )}
       </main>
     </>
   );
