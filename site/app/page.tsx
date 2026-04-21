@@ -411,13 +411,16 @@ export default function Home() {
         gsap.killTweensOf(effectiveSpeed.current);
         effectiveSpeed.current.val = 0;
 
-        const cols = 3;
         const vw = window.innerWidth;
         const vh = window.innerHeight;
-        const maxGridWidth = Math.min(vw - 64, 900);
+        const isMobileView = vw <= 640;
+        const cols = isMobileView ? 2 : 3;
+        const maxGridWidth = isMobileView ? vw - 24 : Math.min(vw - 64, 900);
         const colStride = maxGridWidth / cols;
-        const listImageSize = Math.min(colStride - 24, 240);
-        const rowStride = listImageSize + 96;
+        const listImageSize = isMobileView
+          ? Math.min(colStride - 60, 96)
+          : Math.min(colStride - 24, 240);
+        const rowStride = listImageSize + (isMobileView ? 76 : 96);
         const rows = Math.ceil(visibleList.length / cols);
         const gridHeight = rows * rowStride - 72;
         // Anchor the grid's top near the nav; scroll will reveal the rest.
@@ -580,6 +583,89 @@ export default function Home() {
     return () => window.removeEventListener("resize", run);
   }, [viewMode, activeCategory, imageSize, radius]);
 
+  // Mobile: touch-drag to spin the ring. Drag rotates around the ring center
+  // with 1:1 angular mapping; release seeds an angular-velocity inertia that
+  // eases back to the ambient speed.
+  useEffect(() => {
+    if (!isMobile) return;
+    if (viewMode !== "ring") return;
+
+    let startX = 0;
+    let startY = 0;
+    let lastAngle = 0;
+    let lastTime = 0;
+    let angularVel = 0;
+    let dragging = false;
+
+    const centerX = () => window.innerWidth / 2;
+    // Ring origin is translated up 4vh on mobile (see wrapper transform).
+    const centerY = () => window.innerHeight / 2 - window.innerHeight * 0.04;
+    const angleFrom = (x: number, y: number) =>
+      Math.atan2(y - centerY(), x - centerX());
+
+    const onStart = (e: TouchEvent) => {
+      if (maximizedIndexRef.current !== null) return;
+      if (e.touches.length === 0) return;
+      const t = e.touches[0];
+      startX = t.clientX;
+      startY = t.clientY;
+      lastAngle = angleFrom(t.clientX, t.clientY);
+      lastTime = performance.now();
+      angularVel = 0;
+      dragging = false;
+    };
+
+    const onMove = (e: TouchEvent) => {
+      if (maximizedIndexRef.current !== null) return;
+      if (e.touches.length === 0) return;
+      const t = e.touches[0];
+      const dx = t.clientX - startX;
+      const dy = t.clientY - startY;
+      if (!dragging) {
+        if (Math.hypot(dx, dy) < 8) return;
+        dragging = true;
+        // Take over rotation from the idle auto-spin.
+        gsap.killTweensOf(effectiveSpeed.current);
+        effectiveSpeed.current.val = 0;
+      }
+      e.preventDefault();
+      const a = angleFrom(t.clientX, t.clientY);
+      let da = a - lastAngle;
+      if (da > Math.PI) da -= Math.PI * 2;
+      else if (da < -Math.PI) da += Math.PI * 2;
+      angleRef.current += da;
+      const now = performance.now();
+      const dtSec = Math.max(0.001, (now - lastTime) / 1000);
+      angularVel = da / dtSec;
+      lastAngle = a;
+      lastTime = now;
+    };
+
+    const onEnd = () => {
+      if (!dragging) return;
+      dragging = false;
+      // Cap so a violent flick doesn't spin wildly, then ease back to ambient.
+      const capped = Math.max(-3, Math.min(3, angularVel));
+      effectiveSpeed.current.val = capped;
+      gsap.to(effectiveSpeed.current, {
+        val: speedRef.current,
+        duration: 1.4,
+        ease: "power2.out",
+      });
+    };
+
+    window.addEventListener("touchstart", onStart, { passive: true });
+    window.addEventListener("touchmove", onMove, { passive: false });
+    window.addEventListener("touchend", onEnd, { passive: true });
+    window.addEventListener("touchcancel", onEnd, { passive: true });
+    return () => {
+      window.removeEventListener("touchstart", onStart);
+      window.removeEventListener("touchmove", onMove);
+      window.removeEventListener("touchend", onEnd);
+      window.removeEventListener("touchcancel", onEnd);
+    };
+  }, [isMobile, viewMode]);
+
   // Smooth inertial scroll for list mode: each wheel event adds to a velocity
   // impulse; the ticker integrates velocity into position with friction. This
   // avoids the "detented" chase-to-target feel of step-changed targets.
@@ -622,7 +708,11 @@ export default function Home() {
       e.preventDefault();
       const y = e.touches[0].clientY;
       const now = performance.now();
-      const dy = lastTouchY - y; // swipe up -> positive (scroll down)
+      // Dampen the raw finger delta so scrolling feels slower and more
+      // controlled on touch devices.
+      const rawDy = lastTouchY - y;
+      const touchScale = 0.45;
+      const dy = rawDy * touchScale;
       const dtMs = Math.max(1, now - lastTouchT);
       touchVel = (dy / dtMs) * 1000; // px/s
       lastTouchY = y;
@@ -634,14 +724,16 @@ export default function Home() {
       listScrollRef.current = next;
       listTargetRef.current = next;
       // Expose velocity for the fade-width effect while dragging.
-      listVelocityRef.current = Math.max(-900, Math.min(900, touchVel));
+      const velCap = 450;
+      listVelocityRef.current = Math.max(-velCap, Math.min(velCap, touchVel));
       apply(next, false);
     };
     const onTouchEnd = () => {
       if (lastTouchY === null) return;
       lastTouchY = null;
       // Hand off to the integrator with the measured fling velocity.
-      listVelocityRef.current = Math.max(-900, Math.min(900, touchVel));
+      const velCap = 450;
+      listVelocityRef.current = Math.max(-velCap, Math.min(velCap, touchVel));
       touchVel = 0;
     };
     window.addEventListener("touchstart", onTouchStart, { passive: true });
@@ -957,22 +1049,35 @@ export default function Home() {
     // Don't allow maximizing filtered-out (hidden) cards.
     if (!inCategoryRef.current[i]) return;
 
-    // Maximize target: fit to viewport with a left-aligned layout
-    const maxSize = Math.min(window.innerHeight * 0.55, window.innerWidth * 0.32);
-    // Inset from the viewport's left edge so the maximized image breathes
-    const leftPadding = Math.max(56, Math.min(window.innerWidth * 0.06, 96));
+    // Maximize target: on mobile, nearly fill viewport width with 10px
+    // margins, shifted toward the top so the text panel + ESC have room.
+    // On desktop, fit to viewport with a left-aligned layout.
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const mobile = vw <= 640;
+    const maxSize = mobile
+      ? Math.min(vw - 80, vh * 0.42)
+      : Math.min(vh * 0.55, vw * 0.32);
+    const leftPadding = mobile
+      ? (vw - maxSize) / 2
+      : Math.max(56, Math.min(vw * 0.06, 96));
     const targetScale = maxSize / imageSize;
     // Card is centered on the ring origin (viewport center). Shift so the
-    // scaled image's LEFT edge sits at `leftPadding` from the viewport left.
-    const targetX = leftPadding - window.innerWidth / 2 + maxSize / 2;
-    const targetY = 0;
+    // scaled image sits at `leftPadding` from the viewport left.
+    const targetX = leftPadding - vw / 2 + maxSize / 2;
+    // On mobile: sit near top of viewport so text panel below is visible.
+    // Ring container is already translated up 4vh — compensate.
+    const mobileTop = 72; // px from viewport top
+    const targetY = mobile
+      ? mobileTop - (vh - maxSize) / 2 + vh * 0.04
+      : 0;
 
     maximizedIndexRef.current = i;
     setMaximizedIndex(i);
     setMaximizedLayout({
       size: maxSize,
       left: leftPadding,
-      top: (window.innerHeight - maxSize) / 2,
+      top: mobile ? mobileTop : (vh - maxSize) / 2,
     });
     isAnimatingRef.current = true;
     clearLeaveTimer();
@@ -1272,8 +1377,8 @@ export default function Home() {
             onClick={triggerUnmaximize}
             style={{
               position: "fixed",
-              top: maximizedLayout.top - 4,
-              left: maximizedLayout.left - 52,
+              top: isMobile ? 16 : maximizedLayout.top - 4,
+              left: isMobile ? 16 : maximizedLayout.left - 52,
               zIndex: 1001,
               opacity: escVisible ? 1 : 0,
               pointerEvents: escVisible ? "auto" : "none",
@@ -1285,12 +1390,62 @@ export default function Home() {
           </button>
         )}
 
+        {/* Mobile-only: text panel below the maximized image */}
+        {isMobile && maximizedLayout && maximizedIndex !== null && (() => {
+          const p = PROJECTS[maximizedIndex];
+          return (
+            <div
+              style={{
+                position: "fixed",
+                top: maximizedLayout.top + maximizedLayout.size + 48,
+                left: 20,
+                right: 20,
+                zIndex: 1001,
+                opacity: escVisible ? 1 : 0,
+                pointerEvents: escVisible ? "auto" : "none",
+                transition: "opacity 200ms ease",
+              }}
+            >
+              {p.credits && (
+                <p className="text-[7px] tracking-[0.22em] uppercase leading-none text-neutral-400 mb-1.5">
+                  {p.credits}
+                </p>
+              )}
+              {p.press && (
+                <p className="text-[9px] text-neutral-600 italic leading-relaxed mb-1.5">
+                  &ldquo;{p.press}&rdquo;
+                </p>
+              )}
+              {p.source && (
+                <p className="text-[7px] tracking-[0.2em] uppercase text-neutral-500 mb-0.5">
+                  — {p.source}
+                </p>
+              )}
+              {p.placement && (
+                <p className="text-[6px] tracking-[0.2em] uppercase text-neutral-400">
+                  {p.placement}
+                </p>
+              )}
+              {p.link && (
+                <a
+                  href={p.link}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-block mt-2 text-[8px] tracking-[0.3em] uppercase text-neutral-500 hover:text-neutral-900"
+                >
+                  Listen ↗
+                </a>
+              )}
+            </div>
+          );
+        })()}
+
         {/* ── Ring origin — centered on viewport. Also hosts the list-mode
          *   layout: images lerp from ring slots into a centered grid. ── */}
         <div
           className="absolute top-1/2 left-1/2"
           style={{
-            transform: `translate(-50%, calc(-50% + ${isMobile ? "-10vh" : "0px"}))`,
+            transform: `translate(-50%, calc(-50% + ${isMobile ? "-4vh" : "0px"}))`,
             opacity: imagesVisible && !aboutVisible ? 1 : 0,
             pointerEvents: aboutVisible ? "none" : "auto",
             transition: "opacity 500ms ease",
@@ -1317,6 +1472,7 @@ export default function Home() {
                   zIndex,
                   overflow: "visible",
                   pointerEvents: isInCategory ? "auto" : "none",
+                  filter: `drop-shadow(${shadow.x}px ${shadow.y}px ${shadow.blur}px rgba(0,0,0,${shadow.alpha}))`,
                 }}
               >
                 {/* Image interaction + visual. Cursor enters this element to
@@ -1324,9 +1480,6 @@ export default function Home() {
                  * via the panel's own enter handler. */}
                 <div
                   className="absolute inset-0 cursor-pointer rounded-full overflow-hidden"
-                  style={{
-                    filter: `drop-shadow(${shadow.x}px ${shadow.y}px ${shadow.blur}px rgba(0,0,0,${shadow.alpha}))`,
-                  }}
                   onMouseEnter={() => handleMouseEnter(index)}
                   onMouseLeave={handleMouseLeave}
                   onClick={() => handleImageClick(index)}
@@ -1366,9 +1519,10 @@ export default function Home() {
                 <div
                   className="absolute top-0 left-full w-[208px] pl-2 pr-3 pb-6"
                   style={{
-                    opacity: isHovered ? 1 : 0,
-                    pointerEvents: isHovered ? "auto" : "none",
+                    opacity: isHovered && !isMobile ? 1 : 0,
+                    pointerEvents: isHovered && !isMobile ? "auto" : "none",
                     transition: "opacity 300ms ease",
+                    display: isMobile ? "none" : undefined,
                   }}
                   onMouseEnter={() => handleMouseEnter(index)}
                   onMouseLeave={handleMouseLeave}
@@ -1413,15 +1567,15 @@ export default function Home() {
                     top: "100%",
                     width: "max(100%, 140px)",
                     marginTop: 10,
-                    opacity: viewMode === "list" && isInCategory ? 1 : 0,
+                    opacity: viewMode === "list" && isInCategory && !isMaximized ? 1 : 0,
                     transition: "opacity 500ms ease",
                   }}
                 >
-                  <p className="text-[7px] tracking-[0.2em] uppercase text-neutral-700 leading-tight">
+                  <p className={`${isMobile ? "text-[6px]" : "text-[7px]"} tracking-[0.2em] uppercase text-neutral-700 leading-tight`}>
                     {project.category}
                   </p>
                   {source && (
-                    <p className="text-[6px] tracking-[0.18em] uppercase text-neutral-400 mt-0.5">
+                    <p className={`${isMobile ? "text-[5px]" : "text-[6px]"} tracking-[0.18em] uppercase text-neutral-400 mt-0.5`}>
                       {source}
                     </p>
                   )}
@@ -1430,7 +1584,7 @@ export default function Home() {
                       href={link}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="pointer-events-auto inline-block mt-1 text-[5px] tracking-[0.3em] uppercase text-neutral-400 hover:text-neutral-800 transition-colors duration-200"
+                      className={`pointer-events-auto inline-block mt-1 ${isMobile ? "text-[5px]" : "text-[5px]"} tracking-[0.3em] uppercase text-neutral-400 hover:text-neutral-800 transition-colors duration-200`}
                     >
                       Listen ↗
                     </a>
@@ -1446,12 +1600,14 @@ export default function Home() {
 
         {/* ── About overlay ── */}
         <div
-          className="absolute inset-0 z-30 flex items-center justify-center px-[clamp(24px,6vw,96px)]"
+          className="absolute inset-0 z-30 overflow-y-auto flex items-start sm:items-center justify-center px-[clamp(24px,6vw,96px)] py-[clamp(72px,12vh,120px)]"
           style={{
             opacity: aboutVisible ? 1 : 0,
             pointerEvents: aboutVisible ? "auto" : "none",
             transition: "opacity 500ms ease",
             backgroundColor: "rgba(255,255,255,1)",
+            WebkitOverflowScrolling: "touch",
+            overscrollBehavior: "contain",
           }}
           onClick={() => setAboutVisible(false)}
         >
@@ -1463,7 +1619,7 @@ export default function Home() {
               e.stopPropagation();
               setAboutVisible(false);
             }}
-            className="absolute left-[clamp(12px,2vw,24px)] top-[clamp(12px,2vw,24px)] flex items-center gap-1.5 text-neutral-500 hover:text-black"
+            className="fixed left-[clamp(12px,2vw,24px)] top-[clamp(12px,2vw,24px)] flex items-center gap-1.5 text-neutral-500 hover:text-black z-10"
             style={{ fontFamily: "var(--font-title-family)" }}
           >
             <span
@@ -1635,7 +1791,7 @@ export default function Home() {
             <div
               className="pointer-events-auto absolute left-1/2 -translate-x-1/2 z-30"
               style={{
-                bottom: "calc(env(safe-area-inset-bottom, 0px) + 64px)",
+                bottom: "calc(env(safe-area-inset-bottom, 0px) + 110px)",
                 opacity: introVisible ? 1 : 0,
                 transition: "opacity 600ms ease",
               }}
