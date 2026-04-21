@@ -600,6 +600,55 @@ export default function Home() {
     };
     window.addEventListener("wheel", onWheel, { passive: false });
 
+    // Touch support: drag to scroll + fling inertia.
+    let lastTouchY: number | null = null;
+    let lastTouchT = 0;
+    let touchVel = 0;
+    const onTouchStart = (e: TouchEvent) => {
+      if (listMaxScrollRef.current <= 0) return;
+      if (e.touches.length === 0) return;
+      lastTouchY = e.touches[0].clientY;
+      lastTouchT = performance.now();
+      touchVel = 0;
+      // Kill any in-flight inertia so the finger grabs the list instantly.
+      listVelocityRef.current = 0;
+    };
+    const onTouchMove = (e: TouchEvent) => {
+      const apply = listApplyRef.current;
+      if (!apply) return;
+      const max = listMaxScrollRef.current;
+      if (max <= 0) return;
+      if (lastTouchY === null || e.touches.length === 0) return;
+      e.preventDefault();
+      const y = e.touches[0].clientY;
+      const now = performance.now();
+      const dy = lastTouchY - y; // swipe up -> positive (scroll down)
+      const dtMs = Math.max(1, now - lastTouchT);
+      touchVel = (dy / dtMs) * 1000; // px/s
+      lastTouchY = y;
+      lastTouchT = now;
+
+      let next = listScrollRef.current + dy;
+      if (next < 0) next = 0;
+      else if (next > max) next = max;
+      listScrollRef.current = next;
+      listTargetRef.current = next;
+      // Expose velocity for the fade-width effect while dragging.
+      listVelocityRef.current = Math.max(-900, Math.min(900, touchVel));
+      apply(next, false);
+    };
+    const onTouchEnd = () => {
+      if (lastTouchY === null) return;
+      lastTouchY = null;
+      // Hand off to the integrator with the measured fling velocity.
+      listVelocityRef.current = Math.max(-900, Math.min(900, touchVel));
+      touchVel = 0;
+    };
+    window.addEventListener("touchstart", onTouchStart, { passive: true });
+    window.addEventListener("touchmove", onTouchMove, { passive: false });
+    window.addEventListener("touchend", onTouchEnd, { passive: true });
+    window.addEventListener("touchcancel", onTouchEnd, { passive: true });
+
     const tick = (_: number, dt: number) => {
       const apply = listApplyRef.current;
       if (!apply) return;
@@ -638,6 +687,10 @@ export default function Home() {
     return () => {
       gsap.ticker.remove(tick);
       window.removeEventListener("wheel", onWheel);
+      window.removeEventListener("touchstart", onTouchStart);
+      window.removeEventListener("touchmove", onTouchMove);
+      window.removeEventListener("touchend", onTouchEnd);
+      window.removeEventListener("touchcancel", onTouchEnd);
     };
   }, [viewMode]);
 
@@ -1237,7 +1290,7 @@ export default function Home() {
         <div
           className="absolute top-1/2 left-1/2"
           style={{
-            transform: "translate(-50%, -50%)",
+            transform: `translate(-50%, calc(-50% + ${isMobile ? "-10vh" : "0px"}))`,
             opacity: imagesVisible && !aboutVisible ? 1 : 0,
             pointerEvents: aboutVisible ? "none" : "auto",
             transition: "opacity 500ms ease",
@@ -1582,7 +1635,7 @@ export default function Home() {
             <div
               className="pointer-events-auto absolute left-1/2 -translate-x-1/2 z-30"
               style={{
-                bottom: "calc(env(safe-area-inset-bottom, 0px) + 18px)",
+                bottom: "calc(env(safe-area-inset-bottom, 0px) + 64px)",
                 opacity: introVisible ? 1 : 0,
                 transition: "opacity 600ms ease",
               }}
