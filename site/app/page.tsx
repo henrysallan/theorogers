@@ -178,6 +178,90 @@ function SliderRow({
   );
 }
 
+type MobilePillOption = {
+  key: string;
+  ariaLabel: string;
+  content: React.ReactNode;
+};
+
+function MobilePill({
+  options,
+  activeKey,
+  onSelect,
+  textual = false,
+}: {
+  options: MobilePillOption[];
+  activeKey: string;
+  onSelect: (key: string) => void;
+  textual?: boolean;
+}) {
+  const activeIndex = Math.max(
+    0,
+    options.findIndex((o) => o.key === activeKey)
+  );
+  const count = options.length;
+  const knobWidthPct = 100 / count;
+  // iOS-26-ish liquid-glass pill.
+  return (
+    <div
+      className="relative flex items-center isolate"
+      style={{
+        padding: 4,
+        borderRadius: 9999,
+        background:
+          "linear-gradient(180deg, rgba(255,255,255,0.55), rgba(255,255,255,0.35))",
+        backdropFilter: "blur(22px) saturate(160%)",
+        WebkitBackdropFilter: "blur(22px) saturate(160%)",
+        boxShadow:
+          "0 1px 0 rgba(255,255,255,0.7) inset, 0 0 0 1px rgba(255,255,255,0.45) inset, 0 8px 24px -8px rgba(0,0,0,0.18), 0 2px 6px -1px rgba(0,0,0,0.08)",
+      }}
+    >
+      {/* Sliding knob */}
+      <div
+        aria-hidden="true"
+        className="absolute top-1 bottom-1 rounded-full pointer-events-none"
+        style={{
+          left: 4,
+          width: `calc((100% - 8px) * ${1 / count})`,
+          transform: `translateX(calc((100% + 0px) * ${activeIndex}))`,
+          transition: "transform 420ms cubic-bezier(0.22, 1, 0.36, 1)",
+          background:
+            "linear-gradient(180deg, rgba(255,255,255,0.95), rgba(255,255,255,0.75))",
+          boxShadow:
+            "0 1px 0 rgba(255,255,255,0.9) inset, 0 0 0 1px rgba(0,0,0,0.04) inset, 0 4px 10px -2px rgba(0,0,0,0.18), 0 1px 2px rgba(0,0,0,0.06)",
+        }}
+      />
+      {options.map((opt, i) => {
+        const isActive = i === activeIndex;
+        return (
+          <button
+            key={opt.key}
+            type="button"
+            aria-label={opt.ariaLabel}
+            aria-pressed={isActive}
+            onClick={() => onSelect(opt.key)}
+            className={`relative z-10 flex items-center justify-center ${
+              textual
+                ? "px-6 h-10 text-[11px] tracking-[0.28em] uppercase"
+                : "w-12 h-10"
+            } ${
+              isActive ? "text-neutral-900" : "text-neutral-500"
+            } transition-colors duration-200`}
+            style={{
+              minWidth: textual ? 96 : 48,
+              width: `${knobWidthPct}%`,
+              fontFamily: textual ? "var(--font-title-family)" : undefined,
+              fontWeight: 500,
+            }}
+          >
+            {opt.content}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 export default function Home() {
   const imageRefs = useRef<(HTMLDivElement | null)[]>([]);
   const overlayRefs = useRef<(HTMLDivElement | null)[]>([]);
@@ -206,6 +290,12 @@ export default function Home() {
   const listVelocityRef = useRef(0);
   const listMaxScrollRef = useRef(0);
   const listApplyRef = useRef<((scroll: number, animate: boolean) => void) | null>(null);
+  // Current grid slot of each image (x, y, scale) in viewport-center coords.
+  // Populated every frame by the list apply() so the maximize/unmaximize
+  // handlers can tween to/from the right position in list mode.
+  const listSlotsRef = useRef<Array<{ x: number; y: number; scale: number } | null>>(
+    PROJECTS.map(() => null)
+  );
   // Boot intro: scales the ring radius from ~0 → 1 on first mount. Starts at
   // a tiny non-zero value so angular offsets still separate the images and
   // preserve their ring ordering during the outward sweep.
@@ -231,6 +321,33 @@ export default function Home() {
   const [imageSize, setImageSize] = useState(206);
   const [speed, setSpeed] = useState(0.21);
   const [isLevaVisible, setIsLevaVisible] = useState(false);
+  const [contactVisible, setContactVisible] = useState(false);
+  const [aboutVisible, setAboutVisible] = useState(false);
+  const [copiedVisible, setCopiedVisible] = useState(false);
+  const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [isMobile, setIsMobile] = useState(false);
+
+  // Track mobile viewport (≤640px). On mobile we shrink the ring, hide
+  // corner UI, and replace it with two liquid-glass pill sliders.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const mq = window.matchMedia("(max-width: 640px)");
+    const apply = () => setIsMobile(mq.matches);
+    apply();
+    mq.addEventListener("change", apply);
+    return () => mq.removeEventListener("change", apply);
+  }, []);
+
+  // Resize ring + images responsively on mobile
+  useEffect(() => {
+    if (isMobile) {
+      setRadius(120);
+      setImageSize(92);
+    } else {
+      setRadius(210);
+      setImageSize(206);
+    }
+  }, [isMobile]);
   const shadow = useControls("Drop shadow", {
     x: { value: -4, min: -40, max: 40, step: 1 },
     y: { value: 1, min: -40, max: 40, step: 1 },
@@ -328,12 +445,17 @@ export default function Home() {
           );
           const fadeHeight =
             baseFadeHeight + (vel / velFadeCap) * velFadeBoost;
+          // While an image is maximized, the maximize handler owns all
+          // opacity + transform writes for every card — skip this pass.
+          const isMaximized = maximizedIndexRef.current !== null;
           PROJECTS.forEach((project, idx) => {
             const el = imageRefs.current[idx];
             if (!el) return;
             const vi = visibleList.findIndex((v) => v.index === idx);
             inCategoryRef.current[idx] = vi !== -1;
             if (vi === -1) {
+              listSlotsRef.current[idx] = null;
+              if (isMaximized) return;
               if (animate) {
                 gsap.to(el, {
                   opacity: 0,
@@ -359,6 +481,11 @@ export default function Home() {
             if (topEdge < fadeLineY) {
               op = Math.max(0, 1 - (fadeLineY - topEdge) / fadeHeight);
             }
+            // Record the slot for maximize handlers even while maximized.
+            listSlotsRef.current[idx] = { x, y, scale };
+            // While a card is maximized, leave all opacity + position to
+            // the maximize tweens so siblings can stay faded to 0.
+            if (isMaximized) return;
             if (animate) {
               gsap.to(el, {
                 x,
@@ -458,6 +585,21 @@ export default function Home() {
   // avoids the "detented" chase-to-target feel of step-changed targets.
   useEffect(() => {
     if (viewMode !== "list") return;
+
+    const onWheel = (e: WheelEvent) => {
+      const apply = listApplyRef.current;
+      if (!apply) return;
+      const max = listMaxScrollRef.current;
+      if (max <= 0) return;
+      e.preventDefault();
+      const impulse = Math.max(-400, Math.min(400, e.deltaY * 2.5));
+      listVelocityRef.current += impulse;
+      const cap = 900;
+      if (listVelocityRef.current > cap) listVelocityRef.current = cap;
+      if (listVelocityRef.current < -cap) listVelocityRef.current = -cap;
+    };
+    window.addEventListener("wheel", onWheel, { passive: false });
+
     const tick = (_: number, dt: number) => {
       const apply = listApplyRef.current;
       if (!apply) return;
@@ -493,7 +635,10 @@ export default function Home() {
       apply(next, false);
     };
     gsap.ticker.add(tick);
-    return () => gsap.ticker.remove(tick);
+    return () => {
+      gsap.ticker.remove(tick);
+      window.removeEventListener("wheel", onWheel);
+    };
   }, [viewMode]);
 
   // Category transition: fade out leavers, lerp stayers to new even spacing,
@@ -675,9 +820,27 @@ export default function Home() {
     const el = imageRefs.current[i];
     if (!el) return;
 
-    const theta = angleRef.current + offsetsRef.current[i];
-    const targetX = Math.cos(theta) * radius;
-    const targetY = Math.sin(theta) * radius;
+    // Pick the return target based on current mode: ring slot or grid slot.
+    const inList = !ringControlRef.current;
+    let targetX: number;
+    let targetY: number;
+    let targetScale = 1;
+    if (inList) {
+      const slot = listSlotsRef.current[i];
+      if (slot) {
+        targetX = slot.x;
+        targetY = slot.y;
+        targetScale = slot.scale;
+      } else {
+        // Fallback: stay in place.
+        targetX = 0;
+        targetY = 0;
+      }
+    } else {
+      const theta = angleRef.current + offsetsRef.current[i];
+      targetX = Math.cos(theta) * radius;
+      targetY = Math.sin(theta) * radius;
+    }
 
     // Fade ESC out first; wait for the CSS transition before starting the image tween
     setEscVisible(false);
@@ -700,7 +863,7 @@ export default function Home() {
       gsap.to(el, {
         x: targetX,
         y: targetY,
-        scale: 1,
+        scale: targetScale,
         duration: 0.6,
         ease: "power2.inOut",
         overwrite: "auto",
@@ -711,12 +874,14 @@ export default function Home() {
           hoveredIndexRef.current = null;
           setHoveredIndex(null);
           isAnimatingRef.current = false;
-          gsap.to(effectiveSpeed.current, {
-            val: speedRef.current,
-            duration: 0.35,
-            ease: "power2.in",
-            overwrite: true,
-          });
+          if (!inList) {
+            gsap.to(effectiveSpeed.current, {
+              val: speedRef.current,
+              duration: 0.35,
+              ease: "power2.in",
+              overwrite: true,
+            });
+          }
         },
       });
     }, 200);
@@ -725,17 +890,19 @@ export default function Home() {
   const handleImageClick = useCallback((i: number) => {
     const el = imageRefs.current[i];
     if (!el) return;
-    if (!ringControlRef.current) return;
 
-    // Second click on a maximized image returns it to the ring
+    // Second click on a maximized image returns it to normal
     if (maximizedIndexRef.current === i) {
       triggerUnmaximize();
       return;
     }
 
-    // Only maximize while hovering this image and with no other maximized
     if (maximizedIndexRef.current !== null) return;
-    if (hoveredIndexRef.current !== i) return;
+    // Ring mode requires a hover to avoid accidental maximize on rotation.
+    // List mode is click-anywhere-on-the-image.
+    if (ringControlRef.current && hoveredIndexRef.current !== i) return;
+    // Don't allow maximizing filtered-out (hidden) cards.
+    if (!inCategoryRef.current[i]) return;
 
     // Maximize target: fit to viewport with a left-aligned layout
     const maxSize = Math.min(window.innerHeight * 0.55, window.innerWidth * 0.32);
@@ -793,23 +960,61 @@ export default function Home() {
   // Escape key dismisses the maximized image
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") triggerUnmaximize();
+      if (e.key === "Escape") {
+        if (contactVisible) setContactVisible(false);
+        else if (aboutVisible) setAboutVisible(false);
+        else triggerUnmaximize();
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [triggerUnmaximize]);
+  }, [triggerUnmaximize, contactVisible, aboutVisible]);
 
-  // `L` toggles the Leva control panel
+  // `L` toggles the Leva control panel. `C` opens the contact overlay
+  // (or closes it if already open / dismisses maximize first).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
       if (e.key === "l" || e.key === "L") {
         setIsLevaVisible((v) => !v);
+      } else if (e.key === "c" || e.key === "C") {
+        setContactVisible((v) => {
+          const next = !v;
+          if (next) copyEmailToClipboard();
+          return next;
+        });
+      } else if (e.key === "a" || e.key === "A") {
+        setAboutVisible((v) => !v);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const copyEmailToClipboard = useCallback(() => {
+    const email = "mgmt@theorogers.com";
+    const show = () => {
+      setCopiedVisible(true);
+      if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+      copiedTimerRef.current = setTimeout(() => setCopiedVisible(false), 1800);
+    };
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(email).then(show).catch(() => {
+        // Fallback for non-secure contexts
+        const ta = document.createElement("textarea");
+        ta.value = email;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        try { document.execCommand("copy"); } catch {}
+        document.body.removeChild(ta);
+        show();
+      });
+    } else {
+      show();
+    }
   }, []);
 
   // Preload all ring images + CD overlay in the background. Flip
@@ -874,11 +1079,13 @@ export default function Home() {
     <>
       <Leva hidden={!isLevaVisible} />
       <main className="relative w-screen h-screen bg-white overflow-hidden">
-        {/* ── Corner labels ── */}
+        {/* ── Corner labels (desktop only) ── */}
         <div
           className="pointer-events-none absolute inset-0 z-10 px-[clamp(4px,0.5vw,10px)] py-[clamp(4px,0.5vw,8px)]"
           style={{
-            opacity: introVisible ? 1 : 0,
+            opacity: introVisible && !isMobile ? 1 : 0,
+            pointerEvents: isMobile ? "none" : undefined,
+            visibility: isMobile ? "hidden" : "visible",
             transition: "opacity 1200ms ease",
           }}
         >
@@ -912,25 +1119,48 @@ export default function Home() {
               })}
             </div>
 
-            <span
-              className={`${LABEL} col-start-1 row-start-3 justify-self-start self-end`}
-              style={{ fontFamily: "var(--font-title-family)" }}
-            >
-              About
-            </span>
+            <div className="col-start-1 row-start-3 justify-self-start self-end pointer-events-auto flex items-center gap-2">
+              <span
+                className={`${LABEL} cursor-pointer`}
+                style={{ fontFamily: "var(--font-title-family)" }}
+                onClick={() => setAboutVisible(true)}
+              >
+                About
+              </span>
+              <span
+                aria-hidden="true"
+                className="flex h-4 w-4 items-center justify-center rounded-[3px] border border-neutral-400 text-[7px] tracking-normal text-neutral-500"
+                style={{ fontFamily: "var(--font-title-family)" }}
+                title="Press A"
+              >
+                A
+              </span>
+            </div>
 
-            <span
-              className={`${LABEL} col-start-2 row-start-3 justify-self-end self-end`}
-              style={{ fontFamily: "var(--font-title-family)" }}
-            >
-              Contact
-            </span>
+            <div className="col-start-2 row-start-3 justify-self-end self-end pointer-events-auto flex items-center gap-2">
+              <span
+                aria-hidden="true"
+                className="flex h-4 w-4 items-center justify-center rounded-[3px] border border-neutral-400 text-[7px] tracking-normal text-neutral-500"
+                style={{ fontFamily: "var(--font-title-family)" }}
+                title="Press C"
+              >
+                C
+              </span>
+              <span
+                className={`${LABEL} cursor-pointer`}
+                style={{ fontFamily: "var(--font-title-family)" }}
+                onClick={() => setContactVisible(true)}
+              >
+                Contact
+              </span>
+            </div>
           </div>
         </div>
 
-        {/* ── View mode toggle — left middle ── */}
+        {/* ── View mode toggle — left middle (desktop only) ── */}
         <div
           className="pointer-events-auto fixed left-[clamp(8px,1vw,16px)] top-1/2 z-20 flex -translate-y-1/2 flex-col gap-3"
+          style={{ display: isMobile ? "none" : undefined }}
         >
           <button
             type="button"
@@ -967,10 +1197,13 @@ export default function Home() {
           </button>
         </div>
 
-        {/* ── Ring sliders — anchored above the Contact label ── */}
+        {/* ── Ring sliders — anchored above the Contact label (desktop only) ── */}
         <div
           className="pointer-events-auto absolute right-[clamp(4px,0.5vw,10px)] z-20 w-[220px]"
-          style={{ bottom: "calc(clamp(4px,0.5vw,8px) + 60px + 16px)" }}
+          style={{
+            bottom: "calc(clamp(4px,0.5vw,8px) + 60px + 16px)",
+            display: isMobile ? "none" : undefined,
+          }}
         >
           <div className="flex flex-col gap-2.5">
             <SliderRow label="Radius" value={radius} min={80} max={550} step={1} onChange={setRadius} />
@@ -1005,8 +1238,9 @@ export default function Home() {
           className="absolute top-1/2 left-1/2"
           style={{
             transform: "translate(-50%, -50%)",
-            opacity: imagesVisible ? 1 : 0,
-            transition: "opacity 800ms ease",
+            opacity: imagesVisible && !aboutVisible ? 1 : 0,
+            pointerEvents: aboutVisible ? "none" : "auto",
+            transition: "opacity 500ms ease",
           }}
         >
           {PROJECTS.map((project) => {
@@ -1121,10 +1355,10 @@ export default function Home() {
                 {/* List-mode caption — sits below the image disc. Only visible
                  * in list mode, and only for in-category projects. */}
                 <div
-                  className="absolute left-1/2 -translate-x-1/2 text-center pointer-events-none"
+                  className="absolute left-0 text-left pointer-events-none"
                   style={{
                     top: "100%",
-                    width: "max(120%, 140px)",
+                    width: "max(100%, 140px)",
                     marginTop: 10,
                     opacity: viewMode === "list" && isInCategory ? 1 : 0,
                     transition: "opacity 500ms ease",
@@ -1154,30 +1388,236 @@ export default function Home() {
           })}
         </div>
 
-        {/* Scroll capture for list mode — sits above the ring origin but below
-         * interactive controls. Wheel events update listScrollRef and the
-         * layout apply() function repositions each image. */}
-        {viewMode === "list" && (
-          <div
-            className="absolute inset-0"
-            style={{ zIndex: 5 }}
-            onWheel={(e) => {
-              const apply = listApplyRef.current;
-              if (!apply) return;
-              const max = listMaxScrollRef.current;
-              if (max <= 0) return;
-              // Convert wheel delta (pixels) into a velocity impulse (px/sec).
-              // Each wheel tick pushes velocity; friction in the ticker bleeds
-              // it off smoothly. Clamp impulse per event to avoid massive jumps.
-              const impulse = Math.max(-400, Math.min(400, e.deltaY * 2.5));
-              listVelocityRef.current += impulse;
-              // Cap integrated velocity so fast flicks don't go supersonic.
-              const cap = 900;
-              if (listVelocityRef.current > cap) listVelocityRef.current = cap;
-              if (listVelocityRef.current < -cap) listVelocityRef.current = -cap;
+        {/* Wheel scroll is handled via a window listener in list mode — no
+         * DOM overlay is needed (an overlay would block clicks on images). */}
+
+        {/* ── About overlay ── */}
+        <div
+          className="absolute inset-0 z-30 flex items-center justify-center px-[clamp(24px,6vw,96px)]"
+          style={{
+            opacity: aboutVisible ? 1 : 0,
+            pointerEvents: aboutVisible ? "auto" : "none",
+            transition: "opacity 500ms ease",
+            backgroundColor: "rgba(255,255,255,1)",
+          }}
+          onClick={() => setAboutVisible(false)}
+        >
+          {/* ESC / close button */}
+          <button
+            type="button"
+            aria-label="Close"
+            onClick={(e) => {
+              e.stopPropagation();
+              setAboutVisible(false);
             }}
-          />
+            className="absolute left-[clamp(12px,2vw,24px)] top-[clamp(12px,2vw,24px)] flex items-center gap-1.5 text-neutral-500 hover:text-black"
+            style={{ fontFamily: "var(--font-title-family)" }}
+          >
+            <span
+              aria-hidden="true"
+              className="flex h-4 w-6 items-center justify-center rounded-[3px] border border-neutral-400 text-[7px] tracking-normal"
+            >
+              ESC
+            </span>
+            <span className="text-[9px] tracking-[0.3em] uppercase">Close</span>
+          </button>
+          <div
+            className="max-w-[640px] text-neutral-800 text-[13px] leading-[1.7] space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <p>
+              Theo is an engineer/builder at Bentley House Studios and works as
+              a freelance producer and sound designer. He learned the art of
+              analog recording and immersive audio as a longtime assistant to
+              Grammy Nominated Recording and Mix engineer{" "}
+              <em>Kosta Kamcev</em>.
+            </p>
+            <p>
+              Theo contributed to the PBS documentary{" "}
+              <em>Finding the Right Notes</em>, and his work as a composer has
+              been recognized by ASCAP and acclaimed songwriter{" "}
+              <em>Charles Fox</em> (&ldquo;Killing Me Softly&rdquo;). He
+              continues to work in the post production sphere across New York,
+              Los Angeles, and London.
+            </p>
+            <p>
+              An accomplished guitarist, currently a member of{" "}
+              <a
+                href="https://en.wikipedia.org/wiki/Malick_Koly"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline underline-offset-2 hover:text-black"
+              >
+                Malick Koly
+              </a>
+              &rsquo;s band, and the Brooklyn-based group <em>Provider</em>—he
+              has performed with artists{" "}
+              <a
+                href="https://www.instagram.com/shubamusic/?hl=en"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline underline-offset-2 hover:text-black"
+              >
+                Shuba
+              </a>
+              ,{" "}
+              <a
+                href="https://www.youtube.com/watch?v=T93PZPQN_P8"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline underline-offset-2 hover:text-black"
+              >
+                Taliagoddess
+              </a>
+              ,{" "}
+              <a
+                href="https://open.spotify.com/artist/6FR2ARlfDqNU7BMBaWjGZP"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline underline-offset-2 hover:text-black"
+              >
+                Dafna
+              </a>
+              ,{" "}
+              <a
+                href="https://open.spotify.com/artist/73QtCj6d6vlI7qkLDDJJx8"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline underline-offset-2 hover:text-black"
+              >
+                Middle Part
+              </a>
+              , and has appeared at venues <em>Brooklyn Steel</em> and{" "}
+              <em>Music Hall of Williamsburg</em>. He has opened for or
+              recorded alongside legends Sister Nancy and Ron Carter, Steve
+              Jordan and Vernon Reid.
+            </p>
+            <p>
+              In addition to his studio and performance work, Theo has served
+              as technical director for DIY benefit concerts across New York
+              and Brooklyn, raising thousands of dollars for organizations
+              including Doctors Without Borders and True Colors United.
+            </p>
+            <p>
+              As a recording engineer and producer, Theo has worked with
+              Elmiene, Sid Simons, Jackson August, Father Koi, and Jhung, with
+              credits amassing millions of streams across audio and video
+              platforms.
+            </p>
+          </div>
+        </div>
+
+        {/* ── Contact overlay ── */}
+        <div
+          className="absolute inset-0 z-30 flex items-center justify-center"
+          style={{
+            opacity: contactVisible ? 1 : 0,
+            pointerEvents: contactVisible ? "auto" : "none",
+            transition: "opacity 400ms ease",
+            backgroundColor: "rgba(255,255,255,0.92)",
+          }}
+          onClick={() => setContactVisible(false)}
+        >
+          <div
+            className="flex items-center gap-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <a
+              href="mailto:mgmt@theorogers.com"
+              onClick={() => copyEmailToClipboard()}
+              className="px-6 py-3 border border-black text-[12px] tracking-[0.3em] uppercase text-black hover:bg-black hover:text-white transition-colors duration-200"
+              style={{ fontFamily: "var(--font-title-family)" }}
+            >
+              mgmt@theorogers.com
+            </a>
+          </div>
+        </div>
+
+        {/* ── Mobile pill sliders (liquid-glass, iOS 26-ish) ── */}
+        {isMobile && (
+          <>
+            {/* Top pill: ring / list toggle */}
+            <div
+              className="pointer-events-auto absolute left-1/2 -translate-x-1/2 z-30"
+              style={{
+                top: "calc(env(safe-area-inset-top, 0px) + 14px)",
+                opacity: introVisible ? 1 : 0,
+                transition: "opacity 600ms ease",
+              }}
+            >
+              <MobilePill
+                options={[
+                  {
+                    key: "ring",
+                    ariaLabel: "Ring view",
+                    content: (
+                      <svg width="22" height="22" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                        {Array.from({ length: 8 }).map((_, i) => {
+                          const angle = (i / 8) * Math.PI * 2 - Math.PI / 2;
+                          const cx = 10 + Math.cos(angle) * 6.5;
+                          const cy = 10 + Math.sin(angle) * 6.5;
+                          return <circle key={i} cx={cx} cy={cy} r={1.5} fill="currentColor" />;
+                        })}
+                      </svg>
+                    ),
+                  },
+                  {
+                    key: "list",
+                    ariaLabel: "List view",
+                    content: (
+                      <svg width="22" height="22" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                        <line x1="4" y1="6" x2="16" y2="6" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+                        <line x1="4" y1="10" x2="16" y2="10" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+                        <line x1="4" y1="14" x2="16" y2="14" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+                      </svg>
+                    ),
+                  },
+                ]}
+                activeKey={viewMode}
+                onSelect={(k) => setViewMode(k as "ring" | "list")}
+              />
+            </div>
+
+            {/* Bottom pill: Work / About */}
+            <div
+              className="pointer-events-auto absolute left-1/2 -translate-x-1/2 z-30"
+              style={{
+                bottom: "calc(env(safe-area-inset-bottom, 0px) + 18px)",
+                opacity: introVisible ? 1 : 0,
+                transition: "opacity 600ms ease",
+              }}
+            >
+              <MobilePill
+                options={[
+                  { key: "work", ariaLabel: "Work", content: <span>Work</span> },
+                  { key: "about", ariaLabel: "About", content: <span>About</span> },
+                ]}
+                activeKey={aboutVisible ? "about" : "work"}
+                onSelect={(k) => setAboutVisible(k === "about")}
+                textual
+              />
+            </div>
+          </>
         )}
+
+        {/* ── Copied toast ── */}
+        <div
+          className="pointer-events-none absolute left-1/2 -translate-x-1/2 z-40"
+          style={{
+            bottom: 32,
+            opacity: copiedVisible ? 1 : 0,
+            transform: `translate(-50%, ${copiedVisible ? 0 : 8}px)`,
+            transition: "opacity 220ms ease, transform 220ms ease",
+          }}
+          aria-live="polite"
+        >
+          <div
+            className="px-3 py-1.5 bg-black text-white text-[10px] tracking-[0.25em] uppercase rounded-sm"
+            style={{ fontFamily: "var(--font-title-family)" }}
+          >
+            Copied!
+          </div>
+        </div>
       </main>
     </>
   );
