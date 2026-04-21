@@ -1,0 +1,1063 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import Image from "next/image";
+import gsap from "gsap";
+import { Leva, useControls } from "leva";
+
+// ── Image paths ────────────────────────────────────────────────────────────────
+// project-11 is a .jpg; all others are .png
+const IMAGES = Array.from({ length: 25 }, (_, i) => {
+  const n = String(i + 1).padStart(2, "0");
+  const ext = i === 10 ? "jpg" : "png";
+  return `/images/project-${n}.${ext}`;
+});
+
+// ── Per-image metadata ─────────────────────────────────────────────────────────
+type ProjectData = {
+  credits?: string;
+  press?: string;
+  source?: string;
+  placement?: string;
+  link: string;
+};
+
+const IMAGE_DATA: ProjectData[] = [
+  {
+    credits: "Producer / Electric Guitar / Recording Engineer",
+    press: "I love a captivating song. I can't quite put my finger on how to define that, but some songs just demand your attention, and not in an aggressive way. It's more like… You can't help but bear witness. It's like, folkgaze in a way. It just takes up all the space in your head as it builds. Just incredible art here.",
+    source: "Vice",
+    placement: "Featured on Apple Music Editorial Playlists",
+    link: "https://open.spotify.com/track/75zf2W8afLNkvS75BRKCcw",
+  },
+  {
+    credits: "Mixing / Mastering Engineer",
+    press: "Sonically expansive and emotionally layered. Blending rock guitars, jazz chords, analog drum machines, and synth-laced textures, the track evokes the best of '80s nostalgia while sounding completely of the now. Mixed analogue by Theo Rogers using vintage outboard gear, the song maintains an organic and tactile warmth rarely found in modern productions.",
+    source: "Music Crowns UK",
+    link: "https://open.spotify.com/track/3Rw52yynNP0sEcXgu8Bhnl",
+  },
+  {
+    credits: "Producer / Guitar / Engineer (tracks 2, 3)",
+    press: "Each song feels expansive in its sound yet intimate in its lyrical content, with layered soundbites and soundscapes that all fit together in a way that's exciting, unexpected, and deeply satisfying.",
+    source: "Lily Crandall",
+    placement: "Track 1 featured on Spotify Editorial Playlists",
+    link: "https://open.spotify.com/album/3OUKcviejn8rHjLTm0FeWE",
+  },
+  {
+    credits: "Guitar / Assistant Engineer",
+    press: "With an intricate sonic tapestry woven together by poignant lyricism, the captivating track is accompanied by a dreamy music video that elevates the visceral musicality with its reflection on growth and healing.",
+    source: "Ear Milk",
+    link: "https://open.spotify.com/track/2kekbQUT7uF0n4cvwUki4I",
+  },
+  {
+    credits: "Producer / Engineer / Guitar",
+    press: "'ITS OVER' opens with the sound of tape being rewound before engulfing the listener with surfy guitar riffs and echoey vocals singing the insanely catchy hook. Yoshi's presence and soothing vocals bring a warm, rich texture to the chaotic yet sleek instrumentation, complementing the sonic world August has so carefully crafted.",
+    source: "Ones To Watch",
+    placement: "Featured on Spotify Editorial Playlists",
+    link: "https://open.spotify.com/album/4nd4X77W8pMymN3P9UkYZP",
+  },
+  { link: "https://open.spotify.com/track/53b84FYchw30oE0Ce6NyMN" },
+  { link: "https://open.spotify.com/album/6p0Za1dBCCOho3AtUgtJ8U" },
+  { link: "https://open.spotify.com/track/7k5V4eLIE4Xa5S7eepW2Co" },
+  { link: "https://open.spotify.com/album/722elDMiCvLGZ0bOhHoPSI" },
+  { link: "https://open.spotify.com/album/7A5QXU7tmIrVikpX44eDVt" },
+  { link: "https://open.spotify.com/album/2Ni3DtueZUJXFG7B6rieTe" },
+  { link: "https://open.spotify.com/album/6I56Lwi4TTpOOUUECpuZ0I" },
+  { link: "https://open.spotify.com/track/3Rw52yynNP0sEcXgu8Bhnl" },
+  { link: "https://open.spotify.com/album/722elDMiCvLGZ0bOhHoPSI" },
+  { link: "https://open.spotify.com/album/5bNfKrlRBNnwbL4dH6Ds8J" },
+  { link: "https://www.youtube.com/watch?v=OHgWaIjvkls" },
+  { link: "https://open.spotify.com/track/5ouazBaLmmZMv5qYmsQcSc" },
+  { link: "https://open.spotify.com/album/6I56Lwi4TTpOOUUECpuZ0I" },
+  { link: "https://open.spotify.com/track/2v4WKfpY6PxroVys6J09Jp" },
+  { link: "https://open.spotify.com/track/1LHKeumGUsmQOKIcOmrHb3" },
+  { link: "https://open.spotify.com/track/7p0qzGQqohzljtV9lTooOD" },
+  { link: "https://open.spotify.com/album/6WP2WLDvz8RrsdacEByMp4" },
+  { link: "https://open.spotify.com/album/722elDMiCvLGZ0bOhHoPSI" },
+  { link: "https://open.spotify.com/album/4sxhWpOqlqutPRnCYZjw9d" },
+  { link: "https://open.spotify.com/track/4HqaUq9aKWsnkLvLhHUqi4" },
+];
+
+const CATEGORIES = ["Production", "Composition", "Sound Design"] as const;
+
+type Category = (typeof CATEGORIES)[number];
+
+type Project = ProjectData & {
+  src: string;
+  index: number;
+  category: Category;
+};
+
+const PROJECT_CATEGORIES: Category[] = [
+  "Production",
+  "Sound Design",
+  "Composition",
+  "Production",
+  "Composition",
+  "Sound Design",
+  "Production",
+  "Sound Design",
+  "Composition",
+  "Production",
+  "Composition",
+  "Sound Design",
+  "Production",
+  "Composition",
+  "Sound Design",
+  "Production",
+  "Composition",
+  "Sound Design",
+  "Production",
+  "Sound Design",
+  "Composition",
+  "Production",
+  "Composition",
+  "Sound Design",
+  "Production",
+];
+
+const PROJECTS: Project[] = IMAGES.map((src, index) => ({
+  ...IMAGE_DATA[index],
+  src,
+  index,
+  category: PROJECT_CATEGORIES[index],
+}));
+
+const CATEGORY_COUNTS = PROJECTS.reduce<Record<Category, number>>(
+  (counts, project) => {
+    counts[project.category] += 1;
+    return counts;
+  },
+  {
+    Production: 0,
+    Composition: 0,
+    "Sound Design": 0,
+  }
+);
+
+
+const LABEL =
+  "text-[36px] leading-none tracking-[0.0em] font-medium text-neutral-800 select-none whitespace-nowrap";
+
+const FILTER_LABEL =
+  "pointer-events-auto m-0 block appearance-none border-0 bg-transparent p-0 text-[60px] leading-none tracking-[0.0em] font-medium whitespace-nowrap transition-colors duration-200";
+
+function SliderRow({
+  label,
+  value,
+  min,
+  max,
+  step,
+  onChange,
+  format,
+}: {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  onChange: (v: number) => void;
+  format?: (v: number) => string;
+}) {
+  return (
+    <label className="flex items-center gap-2 text-[9px] tracking-[0.22em] uppercase text-neutral-400">
+      <span className="w-10 shrink-0">{label}</span>
+      <input
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        onChange={(e) => onChange(parseFloat(e.target.value))}
+        className="thin-slider flex-1"
+      />
+      <span className="w-8 shrink-0 text-right tabular-nums text-neutral-500">
+        {format ? format(value) : value}
+      </span>
+    </label>
+  );
+}
+
+export default function Home() {
+  const imageRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const overlayRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const angleRef = useRef(0);
+  // Decoupled from Leva speed — GSAP tweens this to 0 on hover and back on leave
+  const effectiveSpeed = useRef({ val: 0.25 });
+  // Always tracks the latest Leva speed value for use inside callbacks
+  const speedRef = useRef(0.25);
+  const leaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // True during the maximize/unmaximize tween — blocks hover from mutating state mid-animation
+  const isAnimatingRef = useRef(false);
+  // Per-project angular offset around the ring. Tweened on category change
+  // so filtered-in items smoothly lerp to their new evenly-spaced positions.
+  const offsetsRef = useRef<number[]>(
+    PROJECTS.map((_, i) => (i / PROJECTS.length) * Math.PI * 2)
+  );
+  // Tracks which projects are currently in the active category, kept in sync
+  // with `activeCategory` via the category-transition effect.
+  const inCategoryRef = useRef<boolean[]>(PROJECTS.map(() => true));
+  // When false, the ring ticker stops writing x/y so the list-mode layout
+  // tween can own position. Angle still advances only when effectiveSpeed > 0.
+  const ringControlRef = useRef(true);
+  // Boot intro: scales the ring radius from ~0 → 1 on first mount. Starts at
+  // a tiny non-zero value so angular offsets still separate the images and
+  // preserve their ring ordering during the outward sweep.
+  const bootScaleRef = useRef({ val: 0.001 });
+  const [introVisible, setIntroVisible] = useState(false);
+  const [imagesVisible, setImagesVisible] = useState(false);
+  const [imagesReady, setImagesReady] = useState(false);
+
+  const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
+  const [maximizedIndex, setMaximizedIndex] = useState<number | null>(null);
+  // Viewport-relative layout of the currently maximized image so the ESC
+  // button can anchor to its upper-left corner without re-deriving it.
+  const [maximizedLayout, setMaximizedLayout] = useState<{
+    size: number;
+    left: number;
+    top: number;
+  } | null>(null);
+  // ESC button fades in after maximize completes, fades out before minimize starts
+  const [escVisible, setEscVisible] = useState(false);
+  const [activeCategory, setActiveCategory] = useState<Category | null>(null);
+  const [viewMode, setViewMode] = useState<"ring" | "list">("ring");
+  const [radius, setRadius] = useState(210);
+  const [imageSize, setImageSize] = useState(206);
+  const [speed, setSpeed] = useState(0.21);
+  const [isLevaVisible, setIsLevaVisible] = useState(false);
+  const shadow = useControls("Drop shadow", {
+    x: { value: -4, min: -40, max: 40, step: 1 },
+    y: { value: 1, min: -40, max: 40, step: 1 },
+    blur: { value: 3, min: 0, max: 80, step: 1 },
+    alpha: { value: 0.11, min: 0, max: 1, step: 0.01 },
+  });
+  // Synchronous mirrors so callbacks and the ticker see the latest value
+  const hoveredIndexRef = useRef<number | null>(null);
+  const maximizedIndexRef = useRef<number | null>(null);
+
+  // Keep speedRef in sync; also sync effectiveSpeed when neither hovered nor maximized
+  useEffect(() => {
+    speedRef.current = speed;
+    if (hoveredIndexRef.current === null && maximizedIndexRef.current === null) {
+      effectiveSpeed.current.val = speed;
+    }
+  }, [speed]);
+
+  // Ticker reads effectiveSpeed ref every frame — no need to re-create on speed change
+  useEffect(() => {
+    const tick = (_: number, dt: number) => {
+      // During the boot intro, hold the rotation still so images expand
+      // radially from the center in proper ring order. After the intro
+      // completes, speed eases back in via the gsap tween below.
+      angleRef.current += effectiveSpeed.current.val * (dt / 1000);
+
+      if (!ringControlRef.current) return;
+
+      for (let i = 0; i < PROJECTS.length; i++) {
+        const el = imageRefs.current[i];
+        if (!el) continue;
+
+        // A maximized image is controlled by its own tween, not the ring layout
+        if (maximizedIndexRef.current === i) continue;
+
+        const theta = angleRef.current + offsetsRef.current[i];
+        const r = radius * bootScaleRef.current.val;
+        gsap.set(el, {
+          x: Math.cos(theta) * r,
+          y: Math.sin(theta) * r,
+        });
+      }
+    };
+    gsap.ticker.add(tick);
+    return () => gsap.ticker.remove(tick);
+  }, [radius]);
+
+  // View-mode transition: lerp images from the ring into a centered grid (list
+  // mode) and back. While list mode owns the layout, the ring ticker's
+  // position writes are suppressed via `ringControlRef`.
+  useEffect(() => {
+    // Also re-run on resize so the grid recenters.
+    const run = () => {
+      const visibleList =
+        activeCategory === null
+          ? PROJECTS
+          : PROJECTS.filter((p) => p.category === activeCategory);
+
+      if (viewMode === "list") {
+        ringControlRef.current = false;
+        gsap.killTweensOf(effectiveSpeed.current);
+        effectiveSpeed.current.val = 0;
+
+        const cols = 5;
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        const maxGridWidth = Math.min(vw - 64, 760);
+        const colStride = maxGridWidth / cols;
+        const listImageSize = Math.min(colStride - 20, 120);
+        const rowStride = listImageSize + 72;
+        const rows = Math.ceil(visibleList.length / cols);
+        const gridHeight = rows * listImageSize + (rows - 1) * 72;
+        // Center the grid vertically in the space below the top navigation.
+        const topPad = vh * 0.25;
+        const availableH = vh - topPad - 40;
+        const gridTop = topPad + Math.max(0, (availableH - gridHeight) / 2);
+
+        PROJECTS.forEach((project, idx) => {
+          const el = imageRefs.current[idx];
+          if (!el) return;
+          const vi = visibleList.findIndex((v) => v.index === idx);
+          inCategoryRef.current[idx] = vi !== -1;
+          if (vi === -1) {
+            gsap.to(el, {
+              opacity: 0,
+              duration: 0.4,
+              ease: "power2.out",
+              overwrite: "auto",
+            });
+            return;
+          }
+          const row = Math.floor(vi / cols);
+          const col = vi % cols;
+          const centerCol = (cols - 1) / 2;
+          const x = (col - centerCol) * colStride;
+          const y =
+            gridTop + row * rowStride + listImageSize / 2 - vh / 2;
+          const scale = listImageSize / imageSize;
+          gsap.to(el, {
+            x,
+            y,
+            scale,
+            opacity: 1,
+            duration: 0.9,
+            ease: "power3.inOut",
+            overwrite: "auto",
+          });
+        });
+      } else {
+        // Returning to ring: recompute each card's ring slot (category may
+        // have changed while in list mode), tween to it, then hand control
+        // back to the ticker.
+        const angle = angleRef.current;
+        const r = radius * bootScaleRef.current.val;
+        const vCount = visibleList.length;
+
+        const tweens: gsap.core.Tween[] = [];
+        PROJECTS.forEach((project, idx) => {
+          const el = imageRefs.current[idx];
+          if (!el) return;
+          const vi = visibleList.findIndex((v) => v.index === idx);
+          const isIn = vi !== -1;
+          inCategoryRef.current[idx] = isIn;
+
+          if (!isIn) {
+            tweens.push(
+              gsap.to(el, {
+                opacity: 0,
+                scale: 1,
+                duration: 0.9,
+                ease: "power3.inOut",
+                overwrite: "auto",
+              })
+            );
+            return;
+          }
+
+          const target = vCount > 0 ? (vi / vCount) * Math.PI * 2 : 0;
+          offsetsRef.current[idx] = target;
+          const theta = angle + target;
+          tweens.push(
+            gsap.to(el, {
+              x: Math.cos(theta) * r,
+              y: Math.sin(theta) * r,
+              scale: 1,
+              opacity: 1,
+              duration: 0.9,
+              ease: "power3.inOut",
+              overwrite: "auto",
+            })
+          );
+        });
+
+        // After the tween completes, let the ticker resume and ease speed back.
+        const last = tweens[0];
+        if (last) {
+          last.eventCallback("onComplete", () => {
+            ringControlRef.current = true;
+            gsap.to(effectiveSpeed.current, {
+              val: speedRef.current,
+              duration: 0.6,
+              ease: "power2.out",
+            });
+          });
+        } else {
+          ringControlRef.current = true;
+        }
+      }
+    };
+
+    run();
+    window.addEventListener("resize", run);
+    return () => window.removeEventListener("resize", run);
+  }, [viewMode, activeCategory, imageSize, radius]);
+
+  // Category transition: fade out leavers, lerp stayers to new even spacing,
+  // snap newcomers into their new slot and fade them in.
+  useEffect(() => {
+    // While list mode owns the layout, the list-transition effect handles
+    // category changes via its own re-run on `activeCategory`.
+    if (viewMode === "list") return;
+    const visibleList =
+      activeCategory === null
+        ? PROJECTS
+        : PROJECTS.filter((p) => p.category === activeCategory);
+    const vCount = visibleList.length;
+
+    PROJECTS.forEach((project, idx) => {
+      const el = imageRefs.current[idx];
+      const vi = visibleList.findIndex((v) => v.index === idx);
+      const isIn = vi !== -1;
+      const wasIn = inCategoryRef.current[idx];
+      inCategoryRef.current[idx] = isIn;
+
+      if (!el) return;
+
+      if (!isIn) {
+        gsap.to(el, {
+          opacity: 0,
+          duration: 0.4,
+          ease: "power2.out",
+          overwrite: "auto",
+        });
+        return;
+      }
+
+      const target = vCount > 0 ? (vi / vCount) * Math.PI * 2 : 0;
+
+      // Lerp the angular offset along the shortest path — applies to both
+      // stayers and newcomers so filter→filter transitions also glide.
+      const cur = offsetsRef.current[idx];
+      let shortestTarget = target;
+      while (shortestTarget - cur > Math.PI) shortestTarget -= Math.PI * 2;
+      while (shortestTarget - cur < -Math.PI) shortestTarget += Math.PI * 2;
+      const proxy = { val: cur };
+      gsap.to(proxy, {
+        val: shortestTarget,
+        duration: 0.7,
+        ease: "power3.inOut",
+        overwrite: true,
+        onUpdate: () => {
+          offsetsRef.current[idx] = proxy.val;
+        },
+      });
+      gsap.to(el, {
+        opacity: 1,
+        duration: wasIn ? 0.4 : 0.6,
+        ease: "power2.out",
+        overwrite: "auto",
+      });
+    });
+  }, [activeCategory]);
+
+  const clearLeaveTimer = useCallback(() => {
+    if (leaveTimerRef.current) {
+      clearTimeout(leaveTimerRef.current);
+      leaveTimerRef.current = null;
+    }
+  }, []);
+
+  const handleCategoryToggle = useCallback((category: Category) => {
+    clearLeaveTimer();
+
+    // Unmaximize immediately if active so the transition is clean.
+    if (maximizedIndexRef.current !== null) {
+      const maxIdx = maximizedIndexRef.current;
+      const el = imageRefs.current[maxIdx];
+      if (el) gsap.set(el, { scale: 1 });
+      maximizedIndexRef.current = null;
+      setMaximizedIndex(null);
+      setMaximizedLayout(null);
+      setEscVisible(false);
+    }
+
+    hoveredIndexRef.current = null;
+    setHoveredIndex(null);
+    isAnimatingRef.current = false;
+
+    gsap.to(effectiveSpeed.current, {
+      val: speedRef.current,
+      duration: 0.25,
+      ease: "power2.out",
+      overwrite: true,
+    });
+
+    setActiveCategory((current) => (current === category ? null : category));
+  }, [clearLeaveTimer]);
+
+  const handleMouseEnter = useCallback((i: number) => {
+    if (isAnimatingRef.current) return;
+    if (maximizedIndexRef.current !== null) return;
+    if (!ringControlRef.current) return;
+    clearLeaveTimer();
+    if (hoveredIndexRef.current === i) return;
+
+    hoveredIndexRef.current = i;
+    setHoveredIndex(i);
+
+    gsap.to(effectiveSpeed.current, {
+      val: 0,
+      duration: 0.2,
+      ease: "power2.out",
+      overwrite: true,
+    });
+    imageRefs.current.forEach((el, j) => {
+      if (!el) return;
+      const isIn = inCategoryRef.current[j];
+      gsap.to(el, {
+        opacity: isIn ? 1 : 0,
+        duration: 0.25,
+        ease: "power2.out",
+        overwrite: "auto",
+      });
+    });
+    overlayRefs.current.forEach((ov, j) => {
+      if (!ov) return;
+      const isIn = inCategoryRef.current[j];
+      gsap.to(ov, {
+        opacity: isIn && j !== i ? 0.3 : 0,
+        duration: 0.25,
+        ease: "power2.out",
+        overwrite: "auto",
+      });
+    });
+  }, [clearLeaveTimer]);
+
+  const handleMouseLeave = useCallback(() => {
+    if (maximizedIndexRef.current !== null) return;
+    if (isAnimatingRef.current) return;
+    if (!ringControlRef.current) return;
+    // Debounce: if cursor re-enters this image, the panel, or a sibling image
+    // before the timer fires, handleMouseEnter cancels it.
+    clearLeaveTimer();
+    leaveTimerRef.current = setTimeout(() => {
+      leaveTimerRef.current = null;
+      if (maximizedIndexRef.current !== null) return;
+
+      hoveredIndexRef.current = null;
+      setHoveredIndex(null);
+
+      gsap.to(effectiveSpeed.current, {
+        val: speedRef.current,
+        duration: 0.35,
+        ease: "power2.in",
+        overwrite: true,
+      });
+      imageRefs.current.forEach((el, j) => {
+        if (!el) return;
+        const isIn = inCategoryRef.current[j];
+        gsap.to(el, {
+          opacity: isIn ? 1 : 0,
+          duration: 0.4,
+          ease: "power2.out",
+          overwrite: "auto",
+        });
+      });
+      overlayRefs.current.forEach((ov) => {
+        if (!ov) return;
+        gsap.to(ov, {
+          opacity: 0,
+          duration: 0.4,
+          ease: "power2.out",
+          overwrite: "auto",
+        });
+      });
+    }, 120);
+  }, [clearLeaveTimer]);
+
+  const triggerUnmaximize = useCallback(() => {
+    const i = maximizedIndexRef.current;
+    if (i === null) return;
+    const el = imageRefs.current[i];
+    if (!el) return;
+
+    const theta = angleRef.current + offsetsRef.current[i];
+    const targetX = Math.cos(theta) * radius;
+    const targetY = Math.sin(theta) * radius;
+
+    // Fade ESC out first; wait for the CSS transition before starting the image tween
+    setEscVisible(false);
+    isAnimatingRef.current = true;
+    clearLeaveTimer();
+
+    setTimeout(() => {
+      imageRefs.current.forEach((child, j) => {
+        if (child && j !== i) {
+          const isIn = inCategoryRef.current[j];
+          gsap.to(child, {
+            opacity: isIn ? 1 : 0,
+            duration: 0.6,
+            ease: "power2.out",
+            overwrite: "auto",
+          });
+        }
+      });
+
+      gsap.to(el, {
+        x: targetX,
+        y: targetY,
+        scale: 1,
+        duration: 0.6,
+        ease: "power2.inOut",
+        overwrite: "auto",
+        onComplete: () => {
+          maximizedIndexRef.current = null;
+          setMaximizedIndex(null);
+          setMaximizedLayout(null);
+          hoveredIndexRef.current = null;
+          setHoveredIndex(null);
+          isAnimatingRef.current = false;
+          gsap.to(effectiveSpeed.current, {
+            val: speedRef.current,
+            duration: 0.35,
+            ease: "power2.in",
+            overwrite: true,
+          });
+        },
+      });
+    }, 200);
+  }, [clearLeaveTimer, radius]);
+
+  const handleImageClick = useCallback((i: number) => {
+    const el = imageRefs.current[i];
+    if (!el) return;
+    if (!ringControlRef.current) return;
+
+    // Second click on a maximized image returns it to the ring
+    if (maximizedIndexRef.current === i) {
+      triggerUnmaximize();
+      return;
+    }
+
+    // Only maximize while hovering this image and with no other maximized
+    if (maximizedIndexRef.current !== null) return;
+    if (hoveredIndexRef.current !== i) return;
+
+    // Maximize target: fit to viewport with a left-aligned layout
+    const maxSize = Math.min(window.innerHeight * 0.55, window.innerWidth * 0.32);
+    // Inset from the viewport's left edge so the maximized image breathes
+    const leftPadding = Math.max(56, Math.min(window.innerWidth * 0.06, 96));
+    const targetScale = maxSize / imageSize;
+    // Card is centered on the ring origin (viewport center). Shift so the
+    // scaled image's LEFT edge sits at `leftPadding` from the viewport left.
+    const targetX = leftPadding - window.innerWidth / 2 + maxSize / 2;
+    const targetY = 0;
+
+    maximizedIndexRef.current = i;
+    setMaximizedIndex(i);
+    setMaximizedLayout({
+      size: maxSize,
+      left: leftPadding,
+      top: (window.innerHeight - maxSize) / 2,
+    });
+    isAnimatingRef.current = true;
+    clearLeaveTimer();
+
+    // Fade all other ring images to 0 while this one maximizes
+    imageRefs.current.forEach((child, j) => {
+      if (child && j !== i) {
+        gsap.to(child, {
+          opacity: 0,
+          duration: 0.5,
+          ease: "power2.out",
+          overwrite: "auto",
+        });
+      }
+    });
+
+    gsap.to(el, {
+      x: targetX,
+      y: targetY,
+      scale: targetScale,
+      duration: 0.7,
+      ease: "power2.inOut",
+      overwrite: "auto",
+      onComplete: () => {
+        isAnimatingRef.current = false;
+        setEscVisible(true);
+      },
+    });
+  }, [imageSize, triggerUnmaximize, clearLeaveTimer]);
+
+  // Clean up any pending timers on unmount
+  useEffect(() => {
+    return () => {
+      if (leaveTimerRef.current) clearTimeout(leaveTimerRef.current);
+    };
+  }, []);
+
+  // Escape key dismisses the maximized image
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") triggerUnmaximize();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [triggerUnmaximize]);
+
+  // `L` toggles the Leva control panel
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+      if (e.key === "l" || e.key === "L") {
+        setIsLevaVisible((v) => !v);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  // Preload all ring images + CD overlay in the background. Flip
+  // `imagesReady` only once they've all finished loading.
+  useEffect(() => {
+    let cancelled = false;
+    const urls = [...IMAGES, "/images/CD.png?v=3"];
+    Promise.all(
+      urls.map(
+        (src) =>
+          new Promise<void>((resolve) => {
+            const img = new window.Image();
+            img.onload = () => resolve();
+            img.onerror = () => resolve();
+            img.src = src;
+          })
+      )
+    ).then(() => {
+      if (!cancelled) setImagesReady(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Intro sequence (runs once images have finished loading):
+  //   1. Fade text in
+  //   2. Fade images in
+  //   3. Pause
+  //   4. Lerp radius 0 → full, then spin back up
+  useEffect(() => {
+    if (!imagesReady) return;
+
+    gsap.killTweensOf(effectiveSpeed.current);
+    effectiveSpeed.current.val = 0;
+
+    const textTimer = setTimeout(() => setIntroVisible(true), 150);
+    const imagesTimer = setTimeout(() => setImagesVisible(true), 700);
+
+    const radiusTween = gsap.to(bootScaleRef.current, {
+      val: 1,
+      duration: 2.0,
+      delay: 1.8,
+      ease: "power3.inOut",
+      onComplete: () => {
+        gsap.to(effectiveSpeed.current, {
+          val: speedRef.current,
+          duration: 0.8,
+          ease: "power2.out",
+        });
+      },
+    });
+
+    return () => {
+      clearTimeout(textTimer);
+      clearTimeout(imagesTimer);
+      radiusTween.kill();
+    };
+  }, [imagesReady]);
+
+  return (
+    <>
+      <Leva hidden={!isLevaVisible} />
+      <main className="relative w-screen h-screen bg-white overflow-hidden">
+        {/* ── Corner labels ── */}
+        <div
+          className="pointer-events-none absolute inset-0 z-10 px-[clamp(4px,0.5vw,10px)] py-[clamp(4px,0.5vw,8px)]"
+          style={{
+            opacity: introVisible ? 1 : 0,
+            transition: "opacity 1200ms ease",
+          }}
+        >
+          <div className="grid h-full grid-cols-[minmax(0,1fr)_auto] grid-rows-[auto_1fr_auto]">
+            <span
+              className={`${LABEL} col-start-1 row-start-1 justify-self-start self-start`}
+              style={{ fontFamily: "var(--font-title-family)" }}
+            >
+              Theo Rogers
+            </span>
+
+            <div className="pointer-events-auto col-start-2 row-start-1 flex flex-col items-end gap-0 justify-self-end self-start text-right">
+              {CATEGORIES.map((category) => {
+                const isActive = activeCategory === category;
+
+                return (
+                  <button
+                    key={category}
+                    type="button"
+                    aria-pressed={isActive}
+                    onClick={() => handleCategoryToggle(category)}
+                    className={`${FILTER_LABEL} ${isActive ? "text-neutral-800" : "text-neutral-300 hover:text-neutral-500"}`}
+                    style={{ fontFamily: "var(--font-title-family)" }}
+                  >
+                    {category}{" "}
+                    <span style={{ fontFamily: "var(--font-geist-sans)" }}>
+                      ({CATEGORY_COUNTS[category]})
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <span
+              className={`${LABEL} col-start-1 row-start-3 justify-self-start self-end`}
+              style={{ fontFamily: "var(--font-title-family)" }}
+            >
+              About
+            </span>
+
+            <span
+              className={`${LABEL} col-start-2 row-start-3 justify-self-end self-end`}
+              style={{ fontFamily: "var(--font-title-family)" }}
+            >
+              Contact
+            </span>
+          </div>
+        </div>
+
+        {/* ── View mode toggle — left middle ── */}
+        <div
+          className="pointer-events-auto fixed left-[clamp(8px,1vw,16px)] top-1/2 z-20 flex -translate-y-1/2 flex-col gap-3"
+        >
+          <button
+            type="button"
+            aria-label="Ring view"
+            aria-pressed={viewMode === "ring"}
+            onClick={() => setViewMode("ring")}
+            className={`flex h-9 w-9 items-center justify-center rounded-full transition-colors duration-200 ${
+              viewMode === "ring" ? "text-neutral-800" : "text-neutral-300 hover:text-neutral-500"
+            }`}
+          >
+            <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+              {Array.from({ length: 8 }).map((_, i) => {
+                const angle = (i / 8) * Math.PI * 2 - Math.PI / 2;
+                const cx = 10 + Math.cos(angle) * 7;
+                const cy = 10 + Math.sin(angle) * 7;
+                return <circle key={i} cx={cx} cy={cy} r={1.4} fill="currentColor" />;
+              })}
+            </svg>
+          </button>
+          <button
+            type="button"
+            aria-label="List view"
+            aria-pressed={viewMode === "list"}
+            onClick={() => setViewMode("list")}
+            className={`flex h-9 w-9 items-center justify-center rounded-full transition-colors duration-200 ${
+              viewMode === "list" ? "text-neutral-800" : "text-neutral-300 hover:text-neutral-500"
+            }`}
+          >
+            <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+              <line x1="4" y1="6" x2="16" y2="6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+              <line x1="4" y1="10" x2="16" y2="10" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+              <line x1="4" y1="14" x2="16" y2="14" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+            </svg>
+          </button>
+        </div>
+
+        {/* ── Ring sliders — anchored above the Contact label ── */}
+        <div
+          className="pointer-events-auto absolute right-[clamp(4px,0.5vw,10px)] z-20 w-[220px]"
+          style={{ bottom: "calc(clamp(4px,0.5vw,8px) + 60px + 16px)" }}
+        >
+          <div className="flex flex-col gap-2.5">
+            <SliderRow label="Radius" value={radius} min={80} max={550} step={1} onChange={setRadius} />
+            <SliderRow label="Image" value={imageSize} min={40} max={300} step={1} onChange={setImageSize} />
+            <SliderRow label="Speed" value={speed} min={0} max={1.5} step={0.01} onChange={setSpeed} format={(v) => v.toFixed(2)} />
+          </div>
+        </div>
+
+        {/* ── ESC button — overlays the upper-left corner of the maximized image ── */}
+        {maximizedLayout && (
+          <button
+            type="button"
+            onClick={triggerUnmaximize}
+            style={{
+              position: "fixed",
+              top: maximizedLayout.top - 4,
+              left: maximizedLayout.left - 52,
+              zIndex: 1001,
+              opacity: escVisible ? 1 : 0,
+              pointerEvents: escVisible ? "auto" : "none",
+              transition: "opacity 200ms ease",
+            }}
+            className="rounded-md bg-white/90 backdrop-blur-sm border border-neutral-300 px-3 py-1.5 text-[10px] tracking-[0.25em] uppercase text-neutral-700 hover:bg-white hover:text-neutral-900"
+          >
+            ESC
+          </button>
+        )}
+
+        {/* ── Ring origin — centered on viewport. Also hosts the list-mode
+         *   layout: images lerp from ring slots into a centered grid. ── */}
+        <div
+          className="absolute top-1/2 left-1/2"
+          style={{
+            transform: "translate(-50%, -50%)",
+            opacity: imagesVisible ? 1 : 0,
+            transition: "opacity 800ms ease",
+          }}
+        >
+          {PROJECTS.map((project) => {
+            const { credits, index, link, placement, press, source, src } = project;
+            const isHovered = hoveredIndex === index;
+            const isMaximized = maximizedIndex === index;
+            const isInCategory = activeCategory === null || project.category === activeCategory;
+            // Hovered cards float above siblings so the text panel isn't
+            // occluded by adjacent ring images that may sit in front of it.
+            const zIndex = isMaximized ? 1000 : isHovered ? 500 : index + 1;
+            return (
+              <div
+                key={src}
+                ref={(el) => { imageRefs.current[index] = el; }}
+                className="absolute"
+                style={{
+                  width: imageSize,
+                  height: imageSize,
+                  marginLeft: -imageSize / 2,
+                  marginTop: -imageSize / 2,
+                  zIndex,
+                  overflow: "visible",
+                  pointerEvents: isInCategory ? "auto" : "none",
+                }}
+              >
+                {/* Image interaction + visual. Cursor enters this element to
+                 * begin hover. Leaving to the text panel (no gap) keeps hover
+                 * via the panel's own enter handler. */}
+                <div
+                  className="absolute inset-0 cursor-pointer rounded-full overflow-hidden"
+                  style={{
+                    filter: `drop-shadow(${shadow.x}px ${shadow.y}px ${shadow.blur}px rgba(0,0,0,${shadow.alpha}))`,
+                  }}
+                  onMouseEnter={() => handleMouseEnter(index)}
+                  onMouseLeave={handleMouseLeave}
+                  onClick={() => handleImageClick(index)}
+                >
+                  <Image
+                    src={src}
+                    alt={`work ${index + 1}`}
+                    fill
+                    sizes="800px"
+                    quality={95}
+                    className="object-cover pointer-events-none"
+                    draggable={false}
+                  />
+                  {/* CD overlay — procedurally placed on every ring image */}
+                  <Image
+                    src="/images/CD.png?v=3"
+                    alt=""
+                    fill
+                    sizes="800px"
+                    quality={95}
+                    aria-hidden="true"
+                    draggable={false}
+                    className="pointer-events-none object-contain"
+                  />
+                  {/* White tint overlay — fades in on non-hovered siblings */}
+                  <div
+                    ref={(el) => { overlayRefs.current[index] = el; }}
+                    className="pointer-events-none absolute inset-0 bg-white"
+                    style={{ opacity: 0 }}
+                    aria-hidden="true"
+                  />
+                </div>
+
+                {/* Text panel — butts directly against the image's right edge
+                 * so moving cursor between image and panel doesn't cross a
+                 * dead zone. Interactive only while hovered. */}
+                <div
+                  className="absolute top-0 left-full w-[208px] pl-2 pr-3 pb-6"
+                  style={{
+                    opacity: isHovered ? 1 : 0,
+                    pointerEvents: isHovered ? "auto" : "none",
+                    transition: "opacity 300ms ease",
+                  }}
+                  onMouseEnter={() => handleMouseEnter(index)}
+                  onMouseLeave={handleMouseLeave}
+                >
+                  {credits && (
+                    <p className="text-[4px] tracking-[0.22em] uppercase leading-none text-neutral-400 mb-1">
+                      {credits}
+                    </p>
+                  )}
+                  {press && (
+                    <p className="text-[5px] text-neutral-500 italic leading-relaxed mb-1">
+                      &ldquo;{press}&rdquo;
+                    </p>
+                  )}
+                  {source && (
+                    <p className="text-[4px] tracking-[0.2em] uppercase text-neutral-400 mb-0.5">
+                      — {source}
+                    </p>
+                  )}
+                  {placement && (
+                    <p className="text-[3.5px] tracking-[0.2em] uppercase text-neutral-300">
+                      {placement}
+                    </p>
+                  )}
+                  {link && (
+                    <a
+                      href={link}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-block mt-1.5 text-[4px] tracking-[0.3em] uppercase text-neutral-400 hover:text-neutral-800 transition-colors duration-200"
+                    >
+                      Listen ↗
+                    </a>
+                  )}
+                </div>
+
+                {/* List-mode caption — sits below the image disc. Only visible
+                 * in list mode, and only for in-category projects. */}
+                <div
+                  className="absolute left-1/2 -translate-x-1/2 text-center pointer-events-none"
+                  style={{
+                    top: "100%",
+                    width: "max(120%, 140px)",
+                    marginTop: 10,
+                    opacity: viewMode === "list" && isInCategory ? 1 : 0,
+                    transition: "opacity 500ms ease",
+                  }}
+                >
+                  <p className="text-[7px] tracking-[0.2em] uppercase text-neutral-700 leading-tight">
+                    {project.category}
+                  </p>
+                  {source && (
+                    <p className="text-[6px] tracking-[0.18em] uppercase text-neutral-400 mt-0.5">
+                      {source}
+                    </p>
+                  )}
+                  {link && (
+                    <a
+                      href={link}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="pointer-events-auto inline-block mt-1 text-[5px] tracking-[0.3em] uppercase text-neutral-400 hover:text-neutral-800 transition-colors duration-200"
+                    >
+                      Listen ↗
+                    </a>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </main>
+    </>
+  );
+}
