@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import localFont from "next/font/local";
+import { siteName, tagline } from "@/content";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -21,8 +22,8 @@ const titleFont = localFont({
 });
 
 export const metadata: Metadata = {
-  title: "Theo Rogers",
-  description: "Producer · Engineer · Guitarist",
+  title: siteName,
+  description: tagline,
 };
 
 export default function RootLayout({

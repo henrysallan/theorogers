@@ -4,394 +4,25 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import gsap from "gsap";
 import { Leva, useControls } from "leva";
+import {
+  CATEGORIES,
+  CATEGORY_COUNTS,
+  PROJECTS,
+  about,
+  contactEmail,
+  siteName,
+  type AboutNode,
+  type Category,
+} from "@/content";
+import { vimeoEmbedUrl, youtubeEmbedUrl } from "@/lib/video";
+import dynamic from "next/dynamic";
 
-// ── Image paths ────────────────────────────────────────────────────────────────
-// project-11 is a .jpg; all others are .png
-const IMAGES = Array.from({ length: 25 }, (_, i) => {
-  const n = String(i + 1).padStart(2, "0");
-  const ext = i === 10 ? "jpg" : "png";
-  return `/images/project-${n}.${ext}`;
-});
-
-// ── Per-project metadata ───────────────────────────────────────────────────────
-// Order matches the CSV "File Name (Image)" column — entry N → project-0N.png.
-// A video project opens in the 16:9 lightbox instead of the circular maximize.
-// `src` accepts a full share URL or a bare id for vimeo/youtube; a direct file
-// URL (.mp4/.webm/.mov) for "file".
-type ProjectMedia =
-  | { kind: "vimeo"; src: string }
-  | { kind: "youtube"; src: string }
-  | { kind: "file"; src: string };
-
-type ProjectData = {
-  title: string;
-  artist: string;
-  year?: string;
-  role?: string; // Theo's headline role
-  credits?: string; // contribution details / track listing
-  release?: string; // production / label credit
-  press?: string;
-  source?: string; // press attribution
-  placement?: string; // editorial playlist placement
-  link?: string;
-  media?: ProjectMedia; // present → video project (opens in lightbox)
-};
-
-const IMAGE_DATA: ProjectData[] = [
-  {
-    title: "Dolór",
-    artist: "Malick Koly",
-    year: "2023",
-    role: "Songwriter",
-    credits: "Acoustic Guitar, Stereo/Atmos Mix Assist",
-    release: "Produced by Steve Jordan",
-    press:
-      "With an intricate sonic tapestry woven together by poignant lyricism, the captivating track is accompanied by a dreamy music video that elevates the visceral musicality with its reflection on growth and healing.",
-    source: "Ear Milk",
-    link: "https://open.spotify.com/album/0AS7hVMJAdWOWh1xDB8LuS",
-  },
-  {
-    title: "DECEIVER",
-    artist: "Jhung",
-    year: "2026",
-    role: "Producer",
-    credits: "Production, Engineering, 12-String Guitar, Guitar",
-    release: "Produced, Written & Performed by Jhung Kim",
-    link: "https://open.spotify.com/album/3fCzoPi7tBIaJSWnaoFSRR",
-  },
-  {
-    title: "TWENTY3",
-    artist: "Jackson August",
-    year: "2024",
-    role: "Producer",
-    credits:
-      "Production, Electric & Acoustic Guitars, Synths, Vocal Recording Engineer",
-    release: "Written & Produced by Jackson August",
-    placement: "Featured on Spotify Editorial Playlists",
-    link: "https://open.spotify.com/album/6p0Za1dBCCOho3AtUgtJ8U",
-  },
-  {
-    title: "IT'S OVER",
-    artist: "Jackson August (feat. Yoshi T.)",
-    year: "2023",
-    role: "Producer",
-    credits: "Electric Guitars, Synths, Vocal Recording Engineer",
-    release: "Written & Produced by Jackson August",
-    press:
-      "'ITS OVER' opens with the sound of tape being rewound before engulfing the listener with surfy guitar riffs and echoey vocals singing the insanely catchy hook. Yoshi's presence and soothing vocals on the track bring a warm, rich texture to the chaotic yet sleek instrumentation, complementing the sonic world Jackson August has so carefully crafted.",
-    source: "Ones To Watch",
-    placement: "Featured on Spotify Editorial Playlists",
-    link: "https://open.spotify.com/track/5sIPhxUbunhlJtp8jbqoTw",
-  },
-  {
-    title: "Do You Still Think About Me?",
-    artist: "NONEWFRIENDS",
-    role: "Producer",
-    credits: "Executive Producer (tracks 1–4)",
-    placement: "Featured on Spotify Editorial Playlists",
-  },
-  {
-    title: "talk sweet, strike gold",
-    artist: "Father Koi",
-    year: "2025",
-    role: "Producer",
-    credits: "Guitar (tracks 2 & 3)",
-    release: "Mastered by Sarah Register",
-    press:
-      "Expansive in its sound yet intimate in its lyrical content, with layered soundbites and soundscapes that all fit together in a way that's exciting, unexpected, and deeply satisfying.",
-    source: "Lily Crandall",
-    placement: "Featured on Spotify Editorial Playlists",
-    link: "https://open.spotify.com/album/3OUKcviejn8rHjLTm0FeWE",
-  },
-  {
-    title: "Lovesong",
-    artist: "Father Koi",
-    year: "2025",
-    role: "Producer",
-    credits: "Guitar, Recording Engineer, Vocal Producer",
-    release: "Mastered by Sarah Register",
-    placement: "Featured on Spotify Editorial Playlists",
-  },
-  {
-    title: "FAMOUS",
-    artist: "Laura Elliot, Jackson August",
-    role: "Songwriter",
-    link: "https://open.spotify.com/track/3YHdwWlFLf0KdsXSIZUzFI",
-  },
-  {
-    title: "HiM8",
-    artist: "Malick Koly",
-    year: "2025",
-    role: "Producer",
-    credits:
-      "Acoustic Guitar, Recording Engineer, Vocal Recording Engineer, Tape Operator",
-    release: "Warner Music France",
-    press:
-      "I love a captivating song. I can't quite put my finger on how to define that, but some songs just demand your attention, and not in an aggressive way. It's more like… You can't help but bear witness. It's like, folkgaze in a way. It just takes up all the space in your head as it builds. Just incredible art here.",
-    source: "Vice",
-    placement: "Featured on Apple Music Editorial Playlists",
-    link: "https://open.spotify.com/track/75zf2W8afLNkvS75BRKCcw",
-  },
-  {
-    title: "Toxic Nothing",
-    artist: "Malick Koly",
-    year: "2026",
-    role: "Producer",
-    credits: "Electric Guitar",
-    release: "Warner Music France",
-    placement: "Featured on Apple Music Editorial Playlists",
-    link: "https://open.spotify.com/track/4DHi7334Ra7FX9iMdcjU9P",
-  },
-  {
-    title: "BZZaR",
-    artist: "Malick Koly",
-    year: "2026",
-    role: "Producer",
-    credits: "Electric Guitar (tracks 1 & 2)",
-    release: "Warner Music France",
-    link: "https://open.spotify.com/track/62JGRncUk4l82SLfPPNgsJ",
-  },
-  {
-    title: "I Feel So Free",
-    artist: "Madonna",
-    year: "2026",
-    role: "Assistant Engineer",
-    release: "Madonna, Stuart Price, Arca",
-    link: "https://open.spotify.com/track/04o2ES37jkiK5Qy8PR5XLk",
-  },
-  {
-    title: "New Perspective",
-    artist: "Steve Smith & Vital Information",
-    year: "2025",
-    role: "Assistant Engineer",
-    release: "Mixed by Kosta Kamcev",
-    link: "https://open.spotify.com/album/44mwQOI0Rn9H1Ug7YO9snk",
-  },
-  {
-    title: "Swing Forever",
-    artist: "Spanish Harlem Orchestra",
-    year: "2024",
-    role: "Assistant Engineer",
-    release: "Feat. Gilberto Santa Rosa",
-    link: "https://open.spotify.com/track/3JLHeObMckykKk5JSyYEVt",
-  },
-  {
-    title: "Salsa Navidad",
-    artist: "Spanish Harlem Orchestra",
-    year: "2025",
-    role: "Assistant Engineer",
-    link: "https://open.spotify.com/album/4KfWmSDceezEppcWVKZCR2",
-  },
-  {
-    title: "The End",
-    artist: "Jisatzu",
-    year: "2025",
-    role: "Mixing / Mastering Engineer",
-    release: "Produced, Written & Performed by Quintin Zoto",
-    press:
-      "Sonically expansive and emotionally layered. Blending rock guitars, jazz chords, analog drum machines, and synth-laced textures, the track evokes the best of '80s nostalgia while sounding completely of the now. Mixed analogue by Theo Rogers using vintage outboard gear, the song maintains an organic and tactile warmth rarely found in modern productions.",
-    source: "Music Crowns UK",
-    link: "https://open.spotify.com/track/7qluDoM9BwR7lyBtGBQhAd",
-  },
-  {
-    title: "Full Moon",
-    artist: "Stony Kill",
-    year: "2025",
-    role: "Recording Engineer",
-    link: "https://open.spotify.com/track/53b84FYchw30oE0Ce6NyMN",
-  },
-  {
-    title: "Heaven For Now",
-    artist: "Malick Koly (feat. Ron Carter & Vernon Reid)",
-    year: "2023",
-    role: "Guitar",
-    credits: "Electric Guitar, Stereo/Atmos Mix Assist",
-    release: "Produced by Steve Jordan",
-    link: "https://www.youtube.com/watch?v=vcB8RAXMmKA",
-  },
-  {
-    title: "Professional Void",
-    artist: "Astronauts, etc.",
-    year: "2025",
-    role: "Recording Engineer",
-    credits: "Track 6",
-    link: "https://music.apple.com/us/album/attractor/1802280853?i=1802280859",
-  },
-  {
-    title: "Visions Of You",
-    artist: "CJ Sooy",
-    year: "2026",
-    role: "Producer",
-    credits:
-      "Production, Recording Engineer, Arranger, Piano, Bass Guitar, Bass Synthesizer",
-    release: "Mixed by Grammy Winner Justin Miller",
-    link: "https://open.spotify.com/track/1OB1443ZHC7r2NYjiwuLqC",
-  },
-  {
-    title: "Stormy",
-    artist: "CJ Sooy",
-    year: "2026",
-    role: "Producer",
-    credits: "Production, Recording Engineer, Piano, Bass Guitar",
-    release: "Mixed by Grammy Winner Justin Miller",
-    link: "https://open.spotify.com/track/15oS0FMd8tfBI7fqjGwYE0",
-  },
-  {
-    title: "Oblivion",
-    artist: "Maya Ruth",
-    year: "2024",
-    role: "Recording Engineer",
-    release: "Produced by Maya Ruth & Jason Altshuler",
-    link: "https://open.spotify.com/track/2v4WKfpY6PxroVys6J09Jp",
-  },
-  {
-    title: "Park Song",
-    artist: "Maya Ruth",
-    year: "2025",
-    role: "Recording Engineer",
-    release: "Produced by Maya Ruth & Jason Altshuler",
-    link: "https://open.spotify.com/album/2Ni3DtueZUJXFG7B6rieTe",
-  },
-  {
-    title: "New Years",
-    artist: "Father Koi",
-    year: "2022",
-    role: "Songwriter",
-    credits: "Guitar",
-    link: "https://open.spotify.com/track/7k5V4eLIE4Xa5S7eepW2Co",
-  },
-  {
-    title: "Hello Best Friend",
-    artist: "Reilly Rose",
-    year: "2026",
-    role: "Recording Engineer",
-    release: "Produced by Armont L'hreoux",
-    link: "https://open.spotify.com/album/6A7hhP5hBzHwolCGbG3hOc",
-  },
-];
-
-const CATEGORIES = ["Production", "Engineering", "Post Production"] as const;
-
-type Category = (typeof CATEGORIES)[number];
-
-type Project = ProjectData & {
-  src: string;
-  index: number;
-  category: Category;
-};
-
-const PROJECT_CATEGORIES: Category[] = [
-  "Production", // 1  Dolór
-  "Production", // 2  DECEIVER
-  "Production", // 3  TWENTY3
-  "Production", // 4  IT'S OVER
-  "Production", // 5  Do You Still Think About Me?
-  "Production", // 6  talk sweet, strike gold
-  "Production", // 7  Lovesong
-  "Production", // 8  FAMOUS
-  "Production", // 9  HiM8
-  "Production", // 10 Toxic Nothing
-  "Production", // 11 BZZaR
-  "Engineering", // 12 I Feel So Free
-  "Engineering", // 13 New Perspective
-  "Engineering", // 14 Swing Forever
-  "Engineering", // 15 Salsa Navidad
-  "Engineering", // 16 The End
-  "Engineering", // 17 Full Moon
-  "Engineering", // 18 Heaven For Now
-  "Engineering", // 19 Professional Void
-  "Production", // 20 Visions Of You
-  "Production", // 21 Stormy
-  "Engineering", // 22 Oblivion
-  "Engineering", // 23 Park Song
-  "Production", // 24 New Years
-  "Engineering", // 25 Hello Best Friend
-];
-
-// ── Video projects ─────────────────────────────────────────────────────────────
-// Appended after the 25 album-art projects, so the ring grows past 25. Each
-// entry is self-contained: `src` is the poster image shown on the ring disc,
-// `media` is the embed that opens in the 16:9 lightbox when the disc is clicked.
-//
-// To add more: drop a poster image at /images/project-NN.png and copy the shape
-// below. `media.kind` is one of:
-//   "youtube" — src: a youtube.com/watch, youtu.be, or embed URL (or bare id)
-//   "vimeo"   — src: a vimeo.com URL (incl. private /hash URLs) or bare id
-//   "file"    — src: a direct video file URL (.mp4 / .webm / .mov)
-type VideoEntry = ProjectData & { src: string; category: Category };
-
-const VIDEO_PROJECTS: VideoEntry[] = [
-  {
-    // Placeholder poster — Vimeo blocked thumbnail access for this video.
-    // Drop a real still at /images/project-26.png to replace.
-    src: "/images/project-26.png",
-    category: "Post Production",
-    title: "Sincerely, Sha Hef",
-    artist: "Sha Hef",
-    role: "Post Production Mixer",
-    media: {
-      kind: "vimeo",
-      src: "https://vimeo.com/1067696659",
-    },
-  },
-  {
-    src: "/images/project-27.png", // Vimeo thumbnail (1280×720)
-    category: "Post Production",
-    title: "Drive It Like You Stole It",
-    artist: "Breanna Lynn",
-    year: "2026",
-    role: "Sound Designer, Post Production Mixer, Composer",
-    media: {
-      kind: "vimeo",
-      src: "https://vimeo.com/1171896325",
-    },
-  },
-];
-
-const PROJECTS: Project[] = [
-  ...IMAGES.map((src, i) => ({
-    ...IMAGE_DATA[i],
-    src,
-    category: PROJECT_CATEGORIES[i],
-  })),
-  ...VIDEO_PROJECTS,
-].map((project, index) => ({ ...project, index }));
-
-const CATEGORY_COUNTS = PROJECTS.reduce<Record<Category, number>>(
-  (counts, project) => {
-    counts[project.category] += 1;
-    return counts;
-  },
-  {
-    Production: 0,
-    Engineering: 0,
-    "Post Production": 0,
-  }
+// Lazy-loaded so the Tone.js audio bundle stays out of the initial chunk —
+// it only loads once the visitor opens the synth.
+const SynthOverlay = dynamic(
+  () => import("@/components/synth/SynthOverlay"),
+  { ssr: false },
 );
-
-// ── Video embed helpers ────────────────────────────────────────────────────────
-// Accept a full share URL or a bare id and return an autoplaying embed URL.
-function youtubeEmbedUrl(input: string): string {
-  const id =
-    input.match(
-      /(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|embed\/|shorts\/|live\/))([\w-]{6,})/
-    )?.[1] ?? input;
-  return `https://www.youtube.com/embed/${id}?rel=0&autoplay=1`;
-}
-
-function vimeoEmbedUrl(input: string): string {
-  const m = input.match(/vimeo\.com\/(?:video\/)?(\d+)(?:\/(\w+))?/);
-  const id = m?.[1] ?? input.replace(/[^\d]/g, "");
-  const params = new URLSearchParams({
-    autoplay: "1",
-    title: "0",
-    byline: "0",
-    portrait: "0",
-  });
-  if (m?.[2]) params.set("h", m[2]);
-  return `https://player.vimeo.com/video/${id}?${params.toString()}`;
-}
-
 
 const LABEL =
   "text-[36px] leading-none tracking-[0.0em] font-medium text-neutral-800 select-none whitespace-nowrap";
@@ -519,6 +150,22 @@ function MobilePill({
   );
 }
 
+// Renders one inline node of the structured About copy.
+function AboutInline({ node }: { node: AboutNode }) {
+  if (typeof node === "string") return <>{node}</>;
+  if ("em" in node) return <em>{node.em}</em>;
+  return (
+    <a
+      href={node.href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="underline underline-offset-2 hover:text-black"
+    >
+      {node.text}
+    </a>
+  );
+}
+
 export default function Home() {
   const imageRefs = useRef<(HTMLDivElement | null)[]>([]);
   const overlayRefs = useRef<(HTMLDivElement | null)[]>([]);
@@ -582,6 +229,10 @@ export default function Home() {
   const [isLevaVisible, setIsLevaVisible] = useState(false);
   const [contactVisible, setContactVisible] = useState(false);
   const [aboutVisible, setAboutVisible] = useState(false);
+  const [synthVisible, setSynthVisible] = useState(false);
+  // True while the synth's audio engine is running — when true, A/S/D/etc. are
+  // MIDI keys, so we suppress the site's own L/C/A shortcuts.
+  const [synthEngineActive, setSynthEngineActive] = useState(false);
   const [copiedVisible, setCopiedVisible] = useState(false);
   const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [isMobile, setIsMobile] = useState(false);
@@ -1423,7 +1074,8 @@ export default function Home() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        if (lightboxIndex !== null) setLightboxIndex(null);
+        if (synthVisible) setSynthVisible(false);
+        else if (lightboxIndex !== null) setLightboxIndex(null);
         else if (contactVisible) setContactVisible(false);
         else if (aboutVisible) setAboutVisible(false);
         else triggerUnmaximize();
@@ -1431,7 +1083,7 @@ export default function Home() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [triggerUnmaximize, contactVisible, aboutVisible, lightboxIndex]);
+  }, [triggerUnmaximize, contactVisible, aboutVisible, lightboxIndex, synthVisible]);
 
   // `L` toggles the Leva control panel. `C` opens the contact overlay
   // (or closes it if already open / dismisses maximize first).
@@ -1439,6 +1091,16 @@ export default function Home() {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+      // T toggles the synth panel — but only while the engine is off. Once
+      // the engine is on, T is a MIDI key (F#) inside the synth's own handler.
+      if (e.key === "t" || e.key === "T") {
+        if (synthEngineActive) return;
+        setSynthVisible((v) => !v);
+        return;
+      }
+      // While the synth panel is visible, suppress other shortcuts so they
+      // don't stack overlays on top of it.
+      if (synthVisible) return;
       if (e.key === "l" || e.key === "L") {
         setIsLevaVisible((v) => !v);
       } else if (e.key === "c" || e.key === "C") {
@@ -1453,10 +1115,10 @@ export default function Home() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [synthEngineActive, synthVisible]);
 
   const copyEmailToClipboard = useCallback(() => {
-    const email = "mgmt@theorogers.com";
+    const email = contactEmail;
     const show = () => {
       setCopiedVisible(true);
       if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
@@ -1553,12 +1215,23 @@ export default function Home() {
           }}
         >
           <div className="grid h-full grid-cols-[minmax(0,1fr)_auto] grid-rows-[auto_1fr_auto]">
-            <span
-              className={`${LABEL} col-start-1 row-start-1 justify-self-start self-start`}
-              style={{ fontFamily: "var(--font-title-family)" }}
-            >
-              Theo Rogers
-            </span>
+            <div className="col-start-1 row-start-1 justify-self-start self-start pointer-events-auto flex items-center gap-2">
+              <span
+                className={`${LABEL} cursor-pointer`}
+                style={{ fontFamily: "var(--font-title-family)" }}
+                onClick={() => setSynthVisible(true)}
+              >
+                {siteName}
+              </span>
+              <span
+                aria-hidden="true"
+                className="flex h-4 w-4 items-center justify-center rounded-[3px] border border-neutral-400 text-[7px] tracking-normal text-neutral-500"
+                style={{ fontFamily: "var(--font-title-family)" }}
+                title="Press T"
+              >
+                T
+              </span>
+            </div>
 
             <div className="pointer-events-auto col-start-2 row-start-1 flex flex-col items-end gap-0 justify-self-end self-start text-right">
               {CATEGORIES.map((category) => {
@@ -2009,76 +1682,13 @@ export default function Home() {
             className="max-w-[640px] text-neutral-800 text-[13px] leading-[1.7] space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
-            <p>
-              Theo learned the art of analog recording as a longtime assistant
-              to <em>Kosta Kamcev</em> (Dune, Lenny White, Gloria Gaynor).
-            </p>
-            <p>
-              His recording and production credits include Madonna, Elmiene,
-              Jhung, Jackson August, and many more.
-            </p>
-            <p>
-              Theo contributed to the PBS documentary{" "}
-              <em>Finding the Right Notes</em>, and his work as a composer has
-              been recognized by ASCAP and acclaimed songwriter{" "}
-              <em>Charles Fox</em> (&ldquo;Killing Me Softly&rdquo;).
-            </p>
-            <p>
-              An accomplished guitarist, currently a member of{" "}
-              <a
-                href="https://en.wikipedia.org/wiki/Malick_Koly"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="underline underline-offset-2 hover:text-black"
-              >
-                Malick Koly
-              </a>
-              &rsquo;s band, and the Brooklyn-based group <em>Provider</em>—he
-              has performed all over the country with artists{" "}
-              <a
-                href="https://www.instagram.com/shubamusic/?hl=en"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="underline underline-offset-2 hover:text-black"
-              >
-                Shuba
-              </a>
-              ,{" "}
-              <a
-                href="https://www.youtube.com/watch?v=T93PZPQN_P8"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="underline underline-offset-2 hover:text-black"
-              >
-                Taliagoddess
-              </a>
-              ,{" "}
-              <a
-                href="https://open.spotify.com/artist/6FR2ARlfDqNU7BMBaWjGZP"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="underline underline-offset-2 hover:text-black"
-              >
-                Dafna
-              </a>
-              ,{" "}
-              <a
-                href="https://open.spotify.com/artist/73QtCj6d6vlI7qkLDDJJx8"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="underline underline-offset-2 hover:text-black"
-              >
-                Middle Part
-              </a>
-              , and has appeared at venues <em>Brooklyn Steel</em> and{" "}
-              <em>Music Hall of Williamsburg</em>.
-            </p>
-            <p>
-              In addition to his work in the studio and on stage, Theo has
-              served as technical director for benefit concerts in New York
-              and Brooklyn, raising thousands of dollars for Doctors Without
-              Borders and True Colors United.
-            </p>
+            {about.map((paragraph, pi) => (
+              <p key={pi}>
+                {paragraph.map((node, ni) => (
+                  <AboutInline key={ni} node={node} />
+                ))}
+              </p>
+            ))}
           </div>
         </div>
 
@@ -2098,12 +1708,12 @@ export default function Home() {
             onClick={(e) => e.stopPropagation()}
           >
             <a
-              href="mailto:mgmt@theorogers.com"
+              href={`mailto:${contactEmail}`}
               onClick={() => copyEmailToClipboard()}
               className="px-6 py-3 rounded-full border border-black text-[12px] tracking-[0.3em] uppercase text-black hover:bg-black hover:text-white transition-colors duration-200"
               style={{ fontFamily: "var(--font-title-family)" }}
             >
-              mgmt@theorogers.com
+              {contactEmail}
             </a>
           </div>
         </div>
@@ -2166,9 +1776,13 @@ export default function Home() {
                 options={[
                   { key: "work", ariaLabel: "Work", content: <span>Work</span> },
                   { key: "about", ariaLabel: "About", content: <span>About</span> },
+                  { key: "synth", ariaLabel: "Synth", content: <span>Synth</span> },
                 ]}
-                activeKey={aboutVisible ? "about" : "work"}
-                onSelect={(k) => setAboutVisible(k === "about")}
+                activeKey={synthVisible ? "synth" : aboutVisible ? "about" : "work"}
+                onSelect={(k) => {
+                  setSynthVisible(k === "synth");
+                  setAboutVisible(k === "about");
+                }}
                 textual
               />
             </div>
@@ -2255,6 +1869,15 @@ export default function Home() {
             </div>
           );
         })()}
+
+        {/* ── THEO-01 synth ── */}
+        {synthVisible && (
+          <SynthOverlay
+            onClose={() => setSynthVisible(false)}
+            onEngineChange={setSynthEngineActive}
+            isMobile={isMobile}
+          />
+        )}
 
         {/* ── Copied toast ── */}
         <div
